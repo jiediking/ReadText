@@ -1,15 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.1.9 · Build 47 · Unreleased
 
 - Choose **Check for Updates…** in the waveform menu to check for a newer stable version. Open the GitHub release page with **View Release**. The app does not check in the background or install updates automatically.
-- The `purge` preview now lists recognized Python installations, partial downloads, service directories and caches. The installer checks for changed files, linked folders and the configured export folder before removal. It preserves unrelated tools and files alongside managed models.
-- The rollback test now checks that the restored interpreter points to the same file even when macOS gives the temporary folder two different paths.
-- Add automated checks for the installer, local services, Swift reading behavior, notices and build provenance. Local Swift checks render audio offline without opening a sound device.
+- If you use v0.1.8, upgrade with the DMG or the Terminal installer. The v0.1.8 app has no update menu.
+- Offline CI checks cover the installer, local services, reading behavior, notices, build provenance and release verification. Distribution tests run installer copies in a temporary directory with macOS write restrictions.
 
 ## Installer update · 2026-12-18
 
 The [updated installer](https://github.com/jiediking/ReadText/commit/0f234048c881771406fcad1c0b132671b5620191) skips downloads for the current build and supports app-only removal and confirmed data removal. The installer and checksums changed. The v0.1.8 app and DMG stayed the same.
+
+The installer also [checks app identity](https://github.com/jiediking/ReadText/commit/cddb3ad46b06d4bcfc02274375369af0ea2ccc6a) before replacement, rollback and removal. The `purge` preview lists recognized Python installations, partial downloads, service directories and caches. The installer checks for changed files, linked folders and the configured export folder before removal. These protections also apply to the v0.1.9 installer.
 
 ## [v0.1.8](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · Build 46 · 2026-12-18
 
