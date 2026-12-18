@@ -66,7 +66,7 @@ Open the DMG and copy the app to a separate folder you can write to. Launch it f
 
 On first launch, Read Text opens **Settings → Reading**. If the window doesn’t appear, open the waveform menu and click **Choose a Reading Source**. The default interface language is English. In **App Language**, choose **简体中文** for Simplified Chinese or **日本語** for Japanese. The choice takes effect immediately and is saved for the next launch.
 
-Japanese is available in builds from the current source. The v0.1.9 download offers English and Simplified Chinese. Changing the interface language keeps your selected voice. Highlighting supports English and Chinese.
+Japanese is available starting with v0.1.10. Changing the interface language keeps your selected voice. Highlighting supports English and Chinese.
 
 | If you want to… | Choose | First step |
 | --- | --- | --- |

@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.1.10](https://github.com/jiediking/ReadText/releases/tag/v0.1.10) · Build 48 · 2026-12-18
+
+- Choose **日本語** in **Settings → App Language**. The interface switches immediately and remembers your choice on the next launch. Changing the interface language keeps your reading service and voice. Synchronized highlighting still supports English and Chinese.
+- The menu now wraps update details and stacks the read and replay buttons when a long keyboard shortcut leaves too little room.
+
 ## [v0.1.9](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · Build 47 · 2026-12-18
 
 - Choose **Check for Updates…** in the waveform menu to check for a newer stable version. Open the GitHub release page with **View Release**. The app does not check in the background or install updates automatically.
