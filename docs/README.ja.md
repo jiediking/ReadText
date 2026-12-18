@@ -6,9 +6,9 @@ Mac でテキストを選択し、<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Mac にインストールする
 
-**Apple シリコン · macOS 27 以降** · [リリースノート](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · [SHA-256 チェックサム](https://github.com/jiediking/ReadText/releases/download/v0.1.9/SHA256SUMS.txt)
+**Apple シリコン · macOS 27 以降** · [リリースノート](https://github.com/jiediking/ReadText/releases/tag/v0.1.10) · [SHA-256 チェックサム](https://github.com/jiediking/ReadText/releases/download/v0.1.10/SHA256SUMS.txt)
 
-**[DMG をダウンロード（v0.1.9）](https://github.com/jiediking/ReadText/releases/download/v0.1.9/Read-Text-0.1.9-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
+**[DMG をダウンロード（v0.1.10）](https://github.com/jiediking/ReadText/releases/download/v0.1.10/Read-Text-0.1.10-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
 
 **ターミナルからインストール・更新** · 同じコマンドをもう一度実行すると更新できます。最新ビルドなら DMG のダウンロードを省略します。[インストーラ](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)は DMG をダウンロードし、チェックサムとアプリの署名を検証してから、Read Text を `/Applications` にコピーします。
 

@@ -6,9 +6,9 @@ Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Install on Mac
 
-**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.9/SHA256SUMS.txt)
+**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.10) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.10/SHA256SUMS.txt)
 
-**[Download the DMG (v0.1.9)](https://github.com/jiediking/ReadText/releases/download/v0.1.9/Read-Text-0.1.9-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
+**[Download the DMG (v0.1.10)](https://github.com/jiediking/ReadText/releases/download/v0.1.10/Read-Text-0.1.10-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
 
 **Install or update in Terminal.** Run the same command again to upgrade. If you already have the current build, it skips the DMG download. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
 
