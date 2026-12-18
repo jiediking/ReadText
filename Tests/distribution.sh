@@ -10,18 +10,16 @@ if [[ $# == 1 && "$1" == --purge-only ]]; then
     purge_only=1
     mkdir -p .build
 else
-    if [[ -e '/Applications/Read Text.app' || -L '/Applications/Read Text.app' ]]; then
-        echo 'Use a test Mac without a system-wide Read Text install.' >&2
-        exit 1
-    fi
     out="$PWD/.build/distribution"
     if [[ "${1:-}" == --candidate ]]; then out="$PWD/.build/private-candidate"; shift; fi
     (cd "$out" && shasum -a 256 -c SHA256SUMS.txt)
 fi
 stage="$(mktemp -d "$PWD/.build/installer.XXXXXXXX")"
-trap 'rm -rf -- "$stage"' EXIT
+trap 'rm -rfx -- "$stage"' EXIT
 export HOME="$stage/Fresh Account"
 mkdir -p "$HOME/System Applications" "$HOME/Applications"
+data="$HOME/Library/Application Support/Read Text/Local Speech"
+repo="$data/models/models--example--test"
 target="$HOME/System Applications/Read Text.app"
 legacy="$HOME/Applications/Read Text.app"
 script="$stage/install.sh"
@@ -34,21 +32,49 @@ else
 fi
 # The shipped installer must have no environment override for /Applications.
 grep -qx 'parent=/Applications' "$source" || exit 1
+# macOS Bash stages here-documents in /private/tmp even with TMPDIR set.
+# Feed the same inventory program from the test directory instead.
+sed -n "/<<'PERL'$/,/^PERL$/p" "$source" | sed '1d;$d' > "$HOME/inventory.pl"
+[[ -s "$HOME/inventory.pl" ]] || exit 1
 # Never use the desktop, system preferences or Keychain in lifecycle tests.
 sed -e 's|^parent=/Applications$|parent="$HOME/System Applications"|' \
+    -e 's|stage=/private/tmp|stage="$HOME"|' \
+    -e '/<<.PERL.$/,/^PERL$/ {
+        /<<.PERL.$/!d
+        s|<<.PERL.$|< "$HOME/inventory.pl"|
+    }' \
     -e '/^app_state() {$/,/^JS$/c\
 app_state() { "$HOME/app-state";
 ' -e 's|/usr/bin/security |"$HOME/security" |g' \
     -e 's|/usr/bin/defaults |"$HOME/defaults" |g' \
     -e 's|/usr/bin/open |/bin/false |g' \
+    -e '/<<.APPLESCRIPT./,/^APPLESCRIPT$/ {
+        /<<.APPLESCRIPT./!d
+        s|/usr/bin/osascript .*<<.APPLESCRIPT.|/bin/false|
+    }' \
+    -e 's|/usr/bin/curl |/bin/false |g' \
     -e 's|/dev/tty|"$HOME/answer"|g' \
     -e 's/^python_layout=.*/python_layout=784a999fcdc2887a974692cd1c90da2a6f04470be67e34abd1e51c72398f20e9/' \
     -e 's/^python_binary=.*/python_binary=27ecf4a6835cb2fdf5207078d77fbe88e63c2e81c12a24c77b26c75f769ba242/' \
     "$source" > "$script"
-if grep -E '/usr/bin/(security|defaults|open)|/dev/tty|NSRunningApplication' "$script"; then exit 1; fi
+if grep -E '/usr/bin/(security|defaults|open|osascript|curl)|/dev/tty|NSRunningApplication' "$script"; then exit 1; fi
 grep -q '^parent="[$]HOME/System Applications"$' "$script" || exit 1
+grep -q '^personal="[$]HOME/Applications"$' "$script" || exit 1
 if grep -F '/Applications' "$script" | grep -vF '$HOME/Applications'; then exit 1; fi
 /bin/bash -n "$script"
+# Constrain every installer variant, including rollback and removal, to the
+# fresh test directory even if a future installer misses a substitution above.
+run_installer() {
+    /usr/bin/env -i HOME="$HOME" TMPDIR="$stage" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        /usr/bin/sandbox-exec -D STAGE="$stage" -p '
+        (version 1)
+        (allow default)
+        (deny file-write*)
+        (deny network-outbound (remote ip))
+        (allow file-write* (subpath (param "STAGE")) (literal "/dev/null") (subpath "/dev/fd"))
+        (deny process-exec (literal "/usr/bin/security" "/usr/bin/defaults" "/usr/bin/osascript" "/usr/bin/open" "/usr/bin/curl"))
+        ' /bin/bash "$@"
+}
 cat > "$HOME/app-state" <<'SH'
 #!/bin/bash
 set -eu
@@ -75,8 +101,7 @@ version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
 build=$(plutil -extract CFBundleVersion raw Info.plist)
 dmg="$out/Read-Text-$version-macOS-arm64.dmg"
 run() {
-    [[ ! -e '/Applications/Read Text.app' && ! -L '/Applications/Read Text.app' ]] || exit 1
-    /bin/bash "$script" --dmg "$1"
+    run_installer "$script" --dmg "$1"
 }
 run "$dmg"
 [[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" == "$build" ]] || failed "$LINENO"
@@ -86,7 +111,7 @@ python3.12 -B Tests/distribution_notices.py "$target/Contents/Resources/LocalSpe
 echo 'PASS clean system install'
 if [[ "$out" != */private-candidate ]]; then
     before=$(stat -f '%i' "$target")
-    /bin/bash "$script" | grep 'up to date'
+    run_installer "$script" | grep 'up to date'
     [[ "$(stat -f '%i' "$target")" == "$before" ]] || failed "$LINENO"
     echo 'PASS current build skipped'
 fi
@@ -97,18 +122,23 @@ else
     mv "$target" "$legacy"
 fi
 old_build=$(plutil -extract CFBundleVersion raw "$legacy/Contents/Info.plist")
-mkdir -p "$HOME/Library/Application Support/Read Text"
-touch "$HOME/Library/Application Support/Read Text/preserve"
+mkdir -p "$repo/blobs"
+preserved=("$repo/blobs/weight" "$data/models/personal.pdf" "$HOME/keep.mp3" "$HOME/key" "$HOME/prefs")
+for file in "${preserved[@]}"; do printf 'test %s\n' "${file##*/}" > "$file"; done
+shasum -a 256 "${preserved[@]}" > "$stage/preserved.sha256"
+check_preserved() {
+    shasum -a 256 -c "$stage/preserved.sha256" >/dev/null
+}
 # Simulate the protected destination. Never invoke Finder or prompt during tests.
-sed -e 's/^use_finder=0$/use_finder=1/' -e 's|/usr/bin/osascript - |/bin/false |' "$script" > "$stage/cancel"
+sed 's/^use_finder=0$/use_finder=1/' "$script" > "$stage/cancel"
 grep -q '^use_finder=1$' "$stage/cancel" || exit 1
-if grep -q osascript "$stage/cancel"; then exit 1; fi
-if /bin/bash "$stage/cancel" --dmg "$dmg" >"$stage/test.log" 2>&1; then exit 1; fi
+if run_installer "$stage/cancel" --dmg "$dmg" >"$stage/test.log" 2>&1; then exit 1; fi
 grep -q 'Finder did not install' "$stage/test.log"
 [[ -d "$legacy" && ! -e "$target" ]] || exit 1
 echo 'PASS declined system installation preserves personal copy'
 run "$dmg"
-[[ -d "$target" && ! -e "$legacy" && -f "$HOME/Library/Application Support/Read Text/preserve" ]] || exit 1
+[[ -d "$target" && ! -e "$legacy" ]] || exit 1
+check_preserved
 [[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" == "$build" ]] || exit 1
 echo "PASS migrated personal build $old_build to system build $build without moving data"
 ditto "$target" "$legacy"
@@ -120,16 +150,20 @@ if [[ $# -gt 0 ]]; then
     mv "$target" "$stage/fresh.app"
     ditto "$1" "$target"
 fi
-run "$dmg"
-[[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" == "$build" ]] || failed "$LINENO"
-echo 'PASS update'
 before=$(stat -f '%i' "$target")
-# Simulate failure after the replacement was moved into position.
+# Fail the first upgrade after replacement, while the backup is still the old build.
 sed 's/^if ! same_app "$target" "$new_id" ||/if true ||/' "$script" > "$stage/failed-check"
-if /bin/bash "$stage/failed-check" --dmg "$dmg" >"$stage/test.log" 2>&1; then exit 1; fi
+if run_installer "$stage/failed-check" --dmg "$dmg" >"$stage/test.log" 2>&1; then exit 1; fi
 grep -q 'Final validation failed' "$stage/test.log"
 [[ "$(stat -f '%i' "$target")" == "$before" ]] || failed "$LINENO"
-echo 'PASS rollback after failed final verification'
+[[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" == "$old_build" ]] || failed "$LINENO"
+check_preserved
+echo "PASS rollback to build $old_build after failed final verification"
+run "$dmg"
+[[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" == "$build" ]] || failed "$LINENO"
+check_preserved
+echo "PASS update from build $old_build to $build"
+before=$(stat -f '%i' "$target")
 cp "$dmg" "$stage/damaged.dmg"
 printf X >> "$stage/damaged.dmg"
 if run "$stage/damaged.dmg" >"$stage/test.log" 2>&1; then exit 1; fi
@@ -144,15 +178,13 @@ grep -q 'linked application' "$stage/test.log"
 echo 'PASS refused linked application'
 
 if [[ "$out" == */private-candidate ]]; then
-    if /bin/bash "$script" purge; then exit 1; fi
+    if run_installer "$script" purge; then exit 1; fi
     exit 0
 fi
 rm "$target"
 mv "$stage/installed.app" "$target"
 fi
 
-data="$HOME/Library/Application Support/Read Text/Local Speech"
-repo="$data/models/models--example--test"
 mkdir -p "$data"/{mlx,voicebox}/v2 "$repo/blobs" "$data/hugging-face/hub" "$HOME/External"
 touch "$data"/{mlx,voicebox}/v2/install.lock "$data/hugging-face/hub/cached"
 touch "$data/mlx/notes.txt" "$data/models/personal.pdf" "$data/hugging-face/token"
@@ -203,7 +235,7 @@ esac
 SH
 chmod 700 "$HOME/security" "$HOME/defaults"
 rejected() {
-    if /bin/bash "$script" "$@" >"$stage/test.log" 2>&1; then
+    if run_installer "$script" "$@" >"$stage/test.log" 2>&1; then
         echo "Unexpected success: $*" >&2
         cat "$stage/test.log" >&2
         exit 1
@@ -244,7 +276,7 @@ fail "Simulated final failure"
     before=$(stat -f '%i' "$target")
     for mode in normal changed; do
         if [[ "$mode" == changed ]]; then touch "$HOME/replace-final"; fi
-        if /bin/bash "$stage/rollback" --dmg "$stage/unused.dmg" >"$stage/test.log" 2>&1; then exit 1; fi
+        if run_installer "$stage/rollback" --dmg "$stage/unused.dmg" >"$stage/test.log" 2>&1; then exit 1; fi
         grep -q 'Simulated final failure' "$stage/test.log" || { cat "$stage/test.log"; exit 1; }
         if [[ "$mode" == changed ]]; then
             [[ -f "$target/personal" ]] || failed "$LINENO"
@@ -254,10 +286,10 @@ fail "Simulated final failure"
         [[ "$(stat -f '%i' "$target")" == "$before" ]] || failed "$LINENO"
     done
     echo 'PASS rollback restores the original or retains both unexpected and previous files'
-    /bin/bash "$stage/update" --dmg "$stage/unused.dmg"
+    run_installer "$stage/update" --dmg "$stage/unused.dmg"
     [[ -f "$info" && "$(stat -f '%i' "$target")" != "$before" ]] || failed "$LINENO"
     mv "$target" "$legacy"
-    /bin/bash "$stage/update" --dmg "$stage/unused.dmg"
+    run_installer "$stage/update" --dmg "$stage/unused.dmg"
     [[ -f "$info" && ! -e "$legacy" && -f "$HOME/kept/personal" ]] || failed "$LINENO"
     echo 'PASS isolated update and migration'
     touch "$HOME/swap-contents"
@@ -276,7 +308,7 @@ fail "Simulated final failure"
     grep -q 'Application changed' "$stage/test.log"
     [[ -d "$target" && -d "$HOME/original.app" ]] || failed "$LINENO"
     rm "$HOME/swap"
-    /bin/bash "$script" uninstall
+    run_installer "$script" uninstall
     [[ ! -e "$target" ]] || failed "$LINENO"
     echo 'PASS refused newer build, another running copy and a swapped app'
 fi
@@ -370,13 +402,14 @@ rm "$HOME/deny"
 [[ "$purge_only" == 1 || -d "$target" ]] || failed "$LINENO"
 echo 'PASS busy models and denied Keychain access prevent purge'
 echo 'PASS declined purge, protected MP3, linked data and unexpected arguments'
-/bin/bash "$script" uninstall
+run_installer "$script" uninstall
 [[ ! -e "$target" && -f "$repo/blobs/weight" && -f "$HOME/key" && -f "$HOME/prefs" ]] || failed "$LINENO"
+if [[ "$purge_only" == 0 ]]; then check_preserved; fi
 [[ -f "$runtime/bin/python3.12" && -f "$tools/20261211.tar.gz.part" && -f "$tools/python.lock" ]] || failed "$LINENO"
-/bin/bash "$script" uninstall
+run_installer "$script" uninstall
 echo 'PASS app-only removal retains models, settings and credentials'
 touch "$HOME/late-export"
-if /bin/bash "$script" purge >"$stage/test.log" 2>&1; then exit 1; fi
+if run_installer "$script" purge >"$stage/test.log" 2>&1; then exit 1; fi
 [[ -f "$repo/new.mp3" && -f "$repo/blobs/weight" && -f "$HOME/prefs" ]] || failed "$LINENO"
 [[ ! -e "$HOME/key" ]] || failed "$LINENO"
 grep -q 'Removed the local OpenAI key' "$stage/test.log"
@@ -384,12 +417,17 @@ grep -q 'exported MP3' "$stage/test.log"
 rm "$HOME/late-export" "$repo/new.mp3"
 echo 'PASS files saved during Keychain confirmation are preserved'
 touch "$HOME/reopen"
-if /bin/bash "$script" purge >"$stage/test.log" 2>&1; then failed "$LINENO"; fi
+if run_installer "$script" purge >"$stage/test.log" 2>&1; then failed "$LINENO"; fi
 grep -q 'running again' "$stage/test.log"
 [[ -f "$repo/blobs/weight" && -f "$HOME/prefs" && -f "$runtime/bin/python3.12" ]] || failed "$LINENO"
 rm "$HOME/reopen" "$HOME/reopened"
 echo 'PASS restarting the app stops removal after Keychain access'
-/bin/bash "$script" purge
+if [[ "$purge_only" == 0 ]]; then
+    # Also exercise confirmed removal with a real signed bundle still present.
+    ditto "$stage/duplicate.app" "$target"
+fi
+run_installer "$script" purge
+[[ ! -e "$target" && ! -L "$target" ]] || failed "$LINENO"
 [[ ! -e "$repo" && ! -e "$data/voicebox" && ! -e "$data/hugging-face/hub" && ! -e "$data/mlx/v2" ]] || failed "$LINENO"
 [[ -f "$data/mlx/notes.txt" && -f "$data/models/personal.pdf" && -f "$data/hugging-face/token" ]] || failed "$LINENO"
 echo 'PASS personal files next to service and model caches retained'
@@ -399,7 +437,7 @@ echo 'PASS personal files next to service and model caches retained'
 [[ ! -e "$tools/20261211.tar.gz.part" && ! -e "$tools/python.lock" ]] || failed "$LINENO"
 [[ -f "$tools/keep" && -f "$tools/python-custom" ]] || failed "$LINENO"
 echo 'PASS managed Python and partial downloads removed, unrelated tools retained'
-/bin/bash "$script" purge
+run_installer "$script" purge
 [[ -f "$tools/keep" && -f "$tools/python-custom" ]] || failed "$LINENO"
 [[ -f "$tools/python-20250101/unrelated" && -f "$tools/20250101.tar.gz.part" ]] || failed "$LINENO"
 [[ -d "$tools/python-20261211-aaaaaaaaaaaa" && -d "$tools/python-20261211-f2ff196b956b-mlx-backup" ]] || failed "$LINENO"
@@ -407,8 +445,8 @@ mv "$data"/{mlx,models,hugging-face} "$HOME/"
 mv "$tools" "$HOME/preserved"
 mkdir "$tools"
 touch "$tools/python.lock"
-/bin/bash "$script" purge
+run_installer "$script" purge
 [[ ! -e "$tools" && ! -e "$data" ]] || failed "$LINENO"
-/bin/bash "$script" purge
+run_installer "$script" purge
 [[ ! -e "$data" && -e "$HOME/External/shared" ]] || failed "$LINENO"
 echo 'PASS confirmed purge after uninstall, external files retained, repeat safe'

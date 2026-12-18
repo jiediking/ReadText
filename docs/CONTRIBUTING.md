@@ -16,7 +16,11 @@ Packaging also builds the managed Python socket extension with Xcode and stages 
 
 For an isolated run, copy the candidate app from the image to a writable test folder. Launch its executable with `READTEXT_LOCAL_ROOT` set to an absolute disposable directory. Grant Accessibility only to the test copy when you need selection access. Quit it and remove its temporary permission after testing. Keep production service folders and model caches separate.
 
-The source copy of `install.sh` is a packaging template. It refuses to run without the build number and DMG digest supplied at packaging time. Candidate scripts accept only `--dmg FILE`. The release script downloads the exact pinned image by default. Before publishing, run `/bin/bash Tests/distribution.sh` with the release artifacts in `.build/distribution` on an isolated Mac. The test substitutes a temporary Applications folder, app state, preferences, confirmation input and Keychain commands.
+The source copy of `install.sh` is a packaging template. It refuses to run without the build number and DMG digest supplied at packaging time. Candidate scripts accept only `--dmg FILE`. The release script downloads the exact pinned image by default.
+
+Before publishing, build from a clean commit with `/bin/zsh -f Scripts/package.sh`. Keep the build records private. With the release artifacts in `.build/distribution`, run `/bin/bash Tests/distribution.sh "/path/to/previous/Read Text.app"` using a copy from the verified previous DMG. Without an argument, the test reinstalls the current build and misses the cross-version upgrade.
+
+The test runs installer copies under macOS `sandbox-exec` with writes confined to a temporary home and staging directory. It substitutes both Applications folders, app state, preferences, confirmation input and Keychain commands. It disables Finder automation, app launches and downloads. If the sandbox cannot start, use an isolated test Mac that supports it. Never run the packaged installer directly for this test.
 
 ## Check a change
 
@@ -37,7 +41,7 @@ The [GitHub Actions workflow](../.github/workflows/checks.yml) runs these checks
 
 The `--purge-only` test uses a temporary home, simulated app state, preferences, confirmation and Keychain commands. A signed stub exercises downgrade protection, migration, replacement, rollback and uninstall without mounting a DMG. If the app changes during rollback, the installer leaves the unexpected copy in place and reports where to recover the previous one. Inspect both copies before retrying.
 
-Candidate installers require a local image and skip the current-build shortcut and full uninstall tests. Run the full distribution test on an isolated Mac before publishing.
+The candidate test requires a local image and skips the current-build shortcut and full uninstall tests. Run the full distribution test with the release image before publishing.
 
 The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering and exercises localization, selection, segmentation, highlight timing and response handling with fixtures. Live speech, device recovery and FFmpeg export checks run separately. CI also sets `READTEXT_LOCAL_ROOT` to a disposable folder on the runner. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
 
