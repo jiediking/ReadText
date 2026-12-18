@@ -1,0 +1,16 @@
+{
+  "record": {
+    "keyToVoice": 0.76,
+    "firstWordLagMs": 18,
+    "paintedDuringQuiet": false,
+    "hideBeforeHandoff": [],
+    "nextShownRange": [2, 2],
+    "backAfterHandoff": false,
+    "painted": {
+      "早上": {"paint": 0.572},
+      "邮车": {"paint": 2.142},
+      "白鹭": {"paint": 6.912}
+    }
+  },
+  "reference": {"早上": 0.54, "邮车": 2.1, "白鹭": 6.88}
+}

@@ -1,0 +1,97 @@
+# <img src="Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" width="48" alt="" align="center"> Read Text
+
+**English** · [简体中文](docs/README.zh-CN.md) · [日本語](docs/README.ja.md)
+
+Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>R</kbd> to hear it. For English and Chinese, follow along word by word or sentence by sentence in the original window. Your clipboard stays untouched.
+
+## Install on Mac
+
+**Apple silicon · macOS 27 or later** · Both options will be available after release.
+
+**[Download the DMG (v0.1.8)](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
+
+**Use Terminal** to download, verify and install Read Text in `/Applications`.
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
+```
+
+Open **Read Text** from **Applications**. This build has not been notarized by Apple. Review any macOS security prompts before continuing.
+
+![Illustration of a document with an orange word highlight and a mini player below the menu bar waveform](docs/reading.svg)
+
+*Playback illustration · The blue waveform moves as you listen. Pause, replay or drag the slider without leaving the page.*
+
+<details>
+<summary><strong>Build a test copy on your Mac</strong></summary>
+
+You’ll need Xcode 27, its command-line tools, Python 3.12 and internet access. In Terminal, go to the folder you cloned with Git and run this command.
+
+```sh
+/bin/zsh -f Scripts/package.sh --candidate && open .build/private-candidate
+```
+
+Open the DMG and copy the app to a separate folder you can write to. Launch it from there. This keeps your existing app intact and gives **Read Text Candidate** a place to store local speech data beside it. The app inside the DMG is ad hoc signed and has not been notarized by Apple. See the [build guide](docs/CONTRIBUTING.md).
+
+</details>
+
+## Your first reading
+
+### 1. Choose where speech is generated
+
+On first launch, Read Text opens **Settings → Reading**. If the window doesn’t appear, open the waveform menu and click **Choose a Reading Source**. The interface starts in English. Use **App Language** to switch to Simplified Chinese.
+
+| If you want to… | Choose | First step |
+| --- | --- | --- |
+| Read on your Mac without an API key | **Local → MLX Audio** | Click **Install MLX Audio**. |
+| Use Voicebox voices without an API key | **Local → Voicebox** | Click **Install Voicebox**. |
+| Use a cloud voice without downloading a model | **OpenAI** | Under **Connection & Permissions**, enter your **Project API Key** and click **Save Key**. |
+
+For **local speech**, start with MLX Audio if you’re unsure. You only need one service. Read Text downloads the runtime for you. Allow 6 GB per service plus space for models.
+
+Once connected, click **Review recommended model…** and download **Qwen3-TTS 0.6B CustomVoice**. Choose a voice for your text’s language, then continue to step 2. Both local services skip the sample.
+
+If you choose **OpenAI**, Read Text saves your key in your Mac’s Keychain. Sample text and selections you read aloud are sent to OpenAI. API charges may apply.
+
+### 2. Allow access to selected text
+
+In **Settings → Connection & Permissions**, click **Request Permission** under **Accessibility**. In **System Settings → Privacy & Security → Accessibility**, turn on the app you launched (**Read Text Candidate** for the test build). Read Text uses this permission to read your selection and locate it on screen.
+
+Local speech is now ready. For OpenAI, open the waveform menu and choose **Skip Sample**, or click **Play Sample** and then **Get Started** when it finishes.
+
+### 3. Try it on this passage
+
+> Morning light ripples across the water. A white heron lifts its wings and takes flight.
+
+Select the two sentences above in your browser or try them in TextEdit. Press **Control + Option + R** or choose **Read Selection** from the waveform menu. Keep the original window in front. Once the highlight appears, you can clear the selection and keep following along.
+
+## While you listen
+
+- **Follow a whole sentence.** In **Settings → Reading → Reading Highlight**, switch from **Word by Word** to **Sentence by Sentence**. The change takes effect immediately.
+- **Pause or go back.** The mini player stays visible while paused. Drag the slider to seek, or click the curved arrow to start over.
+- **Keep the recording.** After playback stops or finishes, the mini player closes. Open the waveform menu to replay or **Save MP3** before quitting. Choose **Show in Finder** to locate the file.
+
+## Quick help
+
+**I hear speech but see no highlight.** Highlighting supports English and Chinese. Keep the original window in front. macOS may need to download speech resources the first time. Some apps share text without its position on screen. Try the passage above in TextEdit.
+
+**The shortcut does nothing.** Check Accessibility for the running copy, then look under **Settings → Keyboard Shortcuts**. Try **Read Selection** to rule out a shortcut conflict.
+
+**MP3 export is unavailable.** Saving requires FFmpeg with libmp3lame at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`.
+
+<details>
+<summary><strong>Switch services, manage models or repair a local installation</strong></summary>
+
+Switch services from the waveform menu. Automatic management starts only the selected service by default. If startup fails, use **Retry Startup** or **Repair Runtime** when offered. **Update Runtime…** keeps models and voices.
+
+Open **Manage Models…** to add or remove models. Both services can share the same revision from the same repository. Deleting shared files can affect both. The standard app stores local data in `~/Library/Application Support/Read Text/Local Speech/`. The test build uses the separate location described above.
+
+</details>
+
+## Learn more
+
+[Privacy and data removal](docs/PRIVACY.md) · [Security reports](SECURITY.md) · [Changes](docs/CHANGELOG.md) · [Contributing](docs/CONTRIBUTING.md)
+
+## License
+
+Copyright © 2026 jiediking. The [MIT license](LICENSE) covers original Read Text code. The [app icon](Resources/LocalSpeech/THIRD-PARTY-NOTICES.txt) may be redistributed with Read Text and its source. Standalone use requires separate permission. [Third-party components, models and voices](docs/THIRD-PARTY-NOTICES.md) have their own terms.

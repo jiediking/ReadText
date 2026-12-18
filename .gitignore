@@ -1,0 +1,24 @@
+.DS_Store
+.build/
+dist/
+xcuserdata/
+
+# Keep local data, credentials and recording fixtures out of the backup.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+pair.json
+*.flac
+*.pcm
+*.mp3
+*.wav
+*.m4a
+*.log
+*.safetensors
+*.gguf
+.venv/
+__pycache__/
+Resources/LocalSpeech/native/

@@ -1,0 +1,205 @@
+Package,Version,Input manifests,Delivery,License metadata or classifier,Evidence,Pinned input SHA-256
+accelerate,1.16.0,voicebox-requirements.txt,On demand,Apache,https://pypi.org/pypi/accelerate/1.16.0/json,180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e
+addict,2.4.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/addict/2.4.0/json,249bb56bbfd3cdc2a004ea0ff4c2b6ddc84d53bc2194761636eb314d5cfa5dfc
+aiofile,3.12.3,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/aiofile/3.12.3/json,5c1bcc9e929c50834608e8cc1a4cc1d7503eb60c15a535b779fd39e2f372c017
+aiofiles,25.1.0,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/aiofiles/25.1.0/json,abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
+alembic,1.20.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/alembic/1.20.1/json,9970712cfb81ea26c8658d378aaa5b8f6ff9146e5bb111d70497c164016cf598
+annotated-doc,0.0.7,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/annotated-doc/0.0.7/json,6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6
+annotated-types,0.8.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/annotated-types/0.8.0/json,f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
+anyio,4.16.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/anyio/4.16.0/json,c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
+attrs,26.1.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/attrs/26.1.0/json,c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+audioread,3.1.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/audioread/3.1.0/json,b30d1df6c5d3de5dcef0fb0e256f6ea17bdcf5f979408df0297d8a408e2971b4
+authlib,1.9.11,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/authlib/1.9.11/json,d1948a155562ffe4090ff68f3475d1708f141fc3774ae7d45ccfb3fdaa8fa5b0
+babel,2.19.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/babel/2.19.0/json,6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b
+beartype,0.23.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/beartype/0.23.1/json,4461b4dc57e3fdd6c8a8464b22cf118002eea107c33e9fef651c69068ab3cce3
+blis,1.3.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/blis/1.3.4/json,64021c3cd4b4ee4f80de607750cecc978cd3aa52cf2bc60ceec4c678dd8767ff
+brotli,1.2.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/brotli/1.2.1/json,3975fb11f63e212b87a087e4a910187b522c6969a4989ca362d6f85f9dc36acd
+cachetools,8.0.5,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/cachetools/8.0.5/json,bfde872a3964b249d4d8ff61a426010e44b2fa95c1984685831f84ceb678dca6
+caio,0.12.10,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/caio/0.12.10/json,c396c9a850681bf51dcc9943468260f6fa7861498f84b5f3b9413e9d3283cbec
+catalogue,2.0.10,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/catalogue/2.0.10/json,58c2de0020aa90f4a2da7dfad161bf7b3b054c86a5f09fcedc0b2b740c109a9f
+certifi,2026.11.20,mlx-requirements.txt / voicebox-requirements.txt,On demand,MPL-2.0,https://pypi.org/pypi/certifi/2026.11.20/json,7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+cffi,2.1.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT-0,https://pypi.org/pypi/cffi/2.1.1/json,f81b3b8f3d4e343550fa4baa0e479bba9f2d29ce9c2e9b51d1ce1718d7442fcf
+charset-normalizer,3.5.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/charset-normalizer/3.5.3/json,92bf85ecec3ad6374ae50d870bd1deb34de12bc1158b5fd09036d4c435c6f58c
+click,8.5.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/click/8.5.1/json,8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
+cloudpathlib,0.26.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/cloudpathlib/0.26.0/json,abcd7f54bcbb2fbb79c0e96b79241f08866760aee6276586882b3558672d571b
+cloudpickle,3.1.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/cloudpickle/3.1.3/json,1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb
+cmake,3.31.10,voicebox-build-requirements.txt,Build only,Apache 2.0,https://pypi.org/pypi/cmake/3.31.10/json,ad697643a00d9ba85179590a383c4f7401169b55ebf4b8b2938daf28c6bdeb6d
+cn2an,0.5.24,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/cn2an/0.5.24/json,3d57d862a56133070ba6a737b8095bfc94716b41b7684e7a98d2d5b049495db7
+confection,1.3.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/confection/1.3.4/json,6c2e1ae87de7d989a79bdb62977eb9c43c28fb3371f3462492667eb0520e6796
+cryptography,51.0.1,voicebox-requirements.txt,On demand,Apache-2.0 OR BSD-3-Clause,https://pypi.org/pypi/cryptography/51.0.1/json,bd30acaa76c9f3a0037cb2a9250558bf207b98b9fc97dc1322654986f8a789c2
+csvw,4.2.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache 2.0,https://pypi.org/pypi/csvw/4.2.0/json,23197270be72dd2cec99a7adb90f8da76d9e56f1c7f68a436f381fceea26b84f
+curated-tokenizers,0.0.10,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/curated-tokenizers/0.0.10/json,6da08827cbf28f5b8d37ecfdd26c027be99d5fac2d2dc2d03a611c7ce294c1af
+curated-transformers,0.1.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/curated-transformers/0.1.1/json,d716063d73d803c6925d2dab56fde9b9ab8e89e663c2c0587804944ba488ff01
+cyclopts,5.7.3,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/cyclopts/5.7.3/json,c73c75ebabc27b1d609eb544a804d6a222d932e6759ac13442a2b3fa1b4ea74f
+cymem,2.0.16,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/cymem/2.0.16/json,e6387124e0d80bf5e6edbe55d01a56e311c191c63178f9d0dfddc4ce2dc9d31f
+cython,3.2.4,voicebox-build-requirements.txt,Build only,Apache-2.0,https://pypi.org/pypi/cython/3.2.4/json,64d7f71be3dd6d6d4a4c575bb3a4674ea06d1e1e5e4cd1b9882a2bc40ed3c4c9
+decorator,5.3.2,voicebox-requirements.txt,On demand,BSD-2-Clause,https://pypi.org/pypi/decorator/5.3.2/json,d3fb2a434ac31e231d14175ecbda823d83f26b7e45270cd7cd4d0350264b79e2
+dlinfo,2.0.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/dlinfo/2.0.0/json,b32cc18e3ea67c0ca9ca409e5b41eed863bd1363dbc9dd3de90fedf11b61e7bc
+dnspython,2.9.2,voicebox-requirements.txt,On demand,ISC,https://pypi.org/pypi/dnspython/2.9.2/json,af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
+docopt,0.6.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/docopt/0.6.2/json,49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491
+docstring-parser,0.18.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/docstring-parser/0.18.0/json,b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b
+einops,0.8.2,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/einops/0.8.2/json,54058201ac7087911181bfec4af6091bb59380360f069276601256a76af08193
+email-validator,2.4.0,voicebox-requirements.txt,On demand,Unlicense,https://pypi.org/pypi/email-validator/2.4.0/json,4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684
+espeakng-loader,0.2.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT wrapper at https://github.com/thewh1teagle/espeakng-loader/blob/0ddc87adf77e5850d7eeb542ac8a87d421b64daa/LICENSE. Engine GPL-3.0-or-later. Check dictionary terms separately.,https://pypi.org/pypi/espeakng-loader/0.2.4/json,d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f
+exceptiongroup,1.3.2,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/exceptiongroup/1.3.2/json,41c6a70dfec22050d3d8b43386b059a4dc0bca3f3d40a40971cb206fff1785af
+fastapi,0.166.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/fastapi/0.166.0/json,1fe7c83e328de6931066ac4c46eb442a5591ea4aa7232373d61cc61e606b0011
+fastmcp,3.4.13,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/fastmcp/3.4.13/json,ea454d4908508bf14c0e8651d8a6e792650aa79d0536daaf3c60984ca1d57525
+fastmcp-slim,3.4.13,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/fastmcp-slim/3.4.13/json,954c96355c3e09dc053cfcfc6f26cde5c4ea95e231a5f7d9b1dbc73eb80909c8
+filelock,4.4.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/filelock/4.4.2/json,6387bd4d45630542a034e393a66e014c9b65a31c5f384b8bdbe383084d9ff55d
+flatbuffers,25.12.19,voicebox-requirements.txt,On demand,Apache 2.0,https://pypi.org/pypi/flatbuffers/25.12.19/json,7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
+fsspec,2026.9.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/fsspec/2026.9.0/json,8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
+fugashi,1.5.2,voicebox-requirements.txt,On demand,MIT AND BSD-3-Clause,https://pypi.org/pypi/fugashi/1.5.2/json,8c1f64345a7a13b229fb755b567cbc993adb43b5b617ad4089521e5dd4d27b91
+griffelib,2.4.1,voicebox-requirements.txt,On demand,ISC,https://pypi.org/pypi/griffelib/2.4.1/json,76bc562f936ad1ce198d2cf6d0731bd5c92a7d934b69ef828ef22ee0ffdb62ce
+h11,0.16.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/h11/0.16.0/json,63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
+hf-xet,1.8.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/hf-xet/1.8.2/json,64917f32e5e92494afec745d5cdaddf0cd9a3dbb7939eeb1b223c5a5e108457e
+httpcore,1.0.9,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/httpcore/1.0.9/json,2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55
+httpcore2,2.18.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/httpcore2/2.18.1/json,7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252
+httptools,0.9.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/httptools/0.9.0/json,f9ccc9884241efceb4547a92955d128574c864681f11b7ea3ecbde295fafbe8b
+httpx,0.29.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/httpx/0.29.0/json,6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1
+httpx-sse,0.4.3,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/httpx-sse/0.4.3/json,0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc
+httpx2,2.18.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/httpx2/2.18.1/json,72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372
+huggingface-hub,2.6.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/huggingface-hub/2.6.0/json,d3b9bd106a477dc45cff89c2dff8877ea5bb6938c0b8427dba02a8a7f6fcbe79
+idna,3.21,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/idna/3.21/json,387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+isodate,0.7.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/isodate/0.7.2/json,28009937d8031054830160fce6d409ed342816b543597cece116d966c6d99e15
+jaconv,0.5.0,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/jaconv/0.5.0/json,2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a
+jaraco.classes,3.4.0,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/jaraco.classes/3.4.0/json,f662826b6bed8cace05e7ff873ce0f9283b5c924470fe664fff1c2f00f581790
+jaraco.context,6.1.2,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jaraco.context/6.1.2/json,bf8150b79a2d5d91ae48629d8b427a8f7ba0e1097dd6202a9059f29a36379535
+jaraco.functools,4.6.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jaraco.functools/4.6.0/json,99e3dc0060c5cbe8fcd1cdb36258e2a65ca40f1566b2033b12abb1bb44dd3c30
+jieba,0.42.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jieba/0.42.1/json,055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2
+jinja2,3.1.6,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/jinja2/3.1.6/json,85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+joblib,1.6.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/joblib/1.6.0/json,3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba
+joserfc,1.8.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/joserfc/1.8.0/json,176b836ac7ed9a46a88629e24076314b475f33a75d0bad7f26146e572eed7c79
+jsonref,1.1.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jsonref/1.1.0/json,590dc7773df6c21cbf948b5dac07a72a251db28b0238ceecce0a2abfa8ec30a9
+jsonschema,4.26.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jsonschema/4.26.0/json,d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+jsonschema-path,0.5.0,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/jsonschema-path/0.5.0/json,2790a070bc7abb08ea3dbe4d340ece4efadf639223001f020c7503229ba068e2
+jsonschema-specifications,2025.9.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/jsonschema-specifications/2025.9.1/json,98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+kernels,0.19.1,mlx-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/kernels/0.19.1/json,a57a93e16cd04bc3c74f36713ad869e71c61fa47b7a246913171a3394419ce54
+keyring,25.7.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/keyring/25.7.0/json,be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f
+kokoro,0.9.4,voicebox-requirements.txt,On demand,Apache Software License,https://pypi.org/pypi/kokoro/0.9.4/json,a129dc6364a286bd6a92c396e9862459d3d3e45f2c15596ed5a94dcee5789efd
+language-tags,1.3.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/language-tags/1.3.2/json,f4feb5034ae57205b80e6dbfbe5efebe03e5f07278579bf9510a05968a377453
+lazy-loader,0.6,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/lazy-loader/0.6/json,77253be3391b06124a0e16105bd663b6c54470af1a9ca8e1cf026f38d58ed056
+librosa,0.11.0,voicebox-requirements.txt,On demand,ISC,https://pypi.org/pypi/librosa/0.11.0/json,0b6415c4fd68bff4c29288abe67c6d80b587e0e1e2cfb0aad23e4559504a7fa1
+llvmlite,0.43.0,voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/llvmlite/0.43.0/json,35d80d61d0cda2d767f72de99450766250560399edc309da16937b93d3b676e7
+loguru,0.8.0,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/loguru/0.8.0/json,e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069
+mako,1.4.3,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/mako/1.4.3/json,723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f
+markdown-it-py,4.3.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/markdown-it-py/4.3.0/json,7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa
+markupsafe,3.0.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/markupsafe/3.0.4/json,0930db9bdc62d22944e10b066448bb65dc9abe9112880c7cab8da54db4284d5f
+mcp,1.30.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/mcp/1.30.0/json,666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0
+mdurl,0.1.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/mdurl/0.1.2/json,84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8
+miniaudio,1.73,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/miniaudio/1.73/json,cbce1b8d95c20781d161c229ae8d7f5b6bbc649cd1b2c72823f9f2c883787a8e
+misaki,0.9.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache Software License,https://pypi.org/pypi/misaki/0.9.4/json,90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a
+mlx,0.32.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/mlx/0.32.5/json,098dd442a2a60b5709cbbcce041d879af7cabcc6c1332dffbfb39685c4f787a4
+mlx-audio,0.6.10,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/mlx-audio/0.6.10/json,8c98f8107a513e2a7de7a8ac0ad8d580e7683c9fa9c3afe714884da365303716
+mlx-metal,0.32.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/mlx-metal/0.32.5/json,4dc95a2960b5431ceb8f6a1bd7621449c09b71c43a4b864c92dbbf7ec8e01570
+mojimoji,0.0.13,voicebox-requirements.txt,On demand,Apache Software License,https://pypi.org/pypi/mojimoji/0.0.13/json,ad4a2e1fb2b643ac3166f30be97a95ad1877e4670c6dc656c4ef580681b84c49
+more-itertools,11.2.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/more-itertools/11.2.1/json,35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0
+mpmath,1.3.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/mpmath/1.3.0/json,a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c
+msgpack,1.2.4,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/msgpack/1.2.4/json,112933726919f4239646cca9572e2c2fa5626358c670da8440aac09403100a48
+murmurhash,1.0.16,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/murmurhash/1.0.16/json,14be1d88e9cad035117a689413a9f2503fc44b92894174d0bc5da850938aa433
+narwhals,2.31.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/narwhals/2.31.0/json,0c24d825592f8dee23e9fc869d7a129456481f6e7708def3091d04f68efafde6
+networkx,3.7,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/networkx/3.7/json,e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0
+num2words,0.5.14,mlx-requirements.txt / voicebox-requirements.txt,On demand,LGPL,https://pypi.org/pypi/num2words/0.5.14/json,1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d
+numba,0.60.0,voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/numba/0.60.0/json,38d6ea4c1f56417076ecf8fc327c831ae793282e0ff51080c5094cb726507b1c
+numpy,1.26.4,voicebox-requirements.txt / voicebox-build-requirements.txt,On demand,BSD License,https://pypi.org/pypi/numpy/1.26.4/json,03a8c78d01d9781b28a6989f6fa1bb2c4f2d51201cf99d3dd875df6fbd96b23b
+numpy,2.5.5,mlx-requirements.txt,On demand,BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0,https://pypi.org/pypi/numpy/2.5.5/json,a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca
+onnxruntime,1.32.0,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/onnxruntime/1.32.0/json,d52510bbbcc880c13b826f7d75cdf33ac5cf0bb864d960000fc29ce73f0cb83e
+openapi-pydantic,0.6.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/openapi-pydantic/0.6.0/json,8bd6d548a250da37db96f461bcd52b3468e8834ad7d6db14b00a6b2ebbd163a3
+opentelemetry-api,1.45.3,mlx-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/opentelemetry-api/1.45.3/json,7b9fcabfdfda5167446caa86641f085915fc1eb7ea9cbd23038c861f6a3c02bf
+opentelemetry-api,1.46.1,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/opentelemetry-api/1.46.1/json,d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5
+ordered-set,4.1.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/ordered-set/4.1.0/json,046e1132c71fcf3330438a539928932caf51ddbc582496833e23de611de14562
+packaging,26.4,mlx-requirements.txt / voicebox-requirements.txt / build-requirements.txt,On demand,Apache-2.0 OR BSD-2-Clause,https://pypi.org/pypi/packaging/26.4/json,81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pandas,3.0.6,voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/pandas/3.0.6/json,9dab635a549e58a053c7b0fa054dc0bd7be22f0ed9a720f4a85d5fb993276172
+pathable,0.6.0,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/pathable/0.6.0/json,82c4ca6c98c502ad12e0d4e9779b6210afee93c38990988c8c5d1b49bdcdf566
+pedalboard,0.9.20,voicebox-requirements.txt,On demand,GNU General Public License v3 (GPLv3),https://pypi.org/pypi/pedalboard/0.9.20/json,6a9fe5337a318b27f14dfce2aa2b8e63fae6e7d9d350613e0ee24a192a1aff59
+phonemizer-fork,3.3.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,GNU General Public License v3 or later (GPLv3+),https://pypi.org/pypi/phonemizer-fork/3.3.2/json,97305c76f4183b3825dae8f4c032265fe78c9946ce58c47d4b62161349264b74
+pillow,13.0.0,voicebox-requirements.txt,On demand,MIT-CMU,https://pypi.org/pypi/pillow/13.0.0/json,fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52
+plac,1.4.7,voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/plac/1.4.7/json,8af4bcd5d52e06c31fab641bffb7040d0eb0e579e2f70a4d2e87af5eed0612ea
+platformdirs,4.14.10,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/platformdirs/4.14.10/json,07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207
+pooch,1.9.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/pooch/1.9.0/json,f265597baa9f760d25ceb29d0beb8186c243d6607b0f60b83ecf14078dbc703b
+preshed,3.0.16,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/preshed/3.0.16/json,ad62ecf0e019ba45a459a0dd9a7d921bd713bcccdc31275dac3d5d8b37e4540e
+proces,0.1.7,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/proces/0.1.7/json,308325bbc96877263f06e57e5e9c760c4b42cc722887ad60be6b18fc37d68762
+protobuf,7.37.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/protobuf/7.37.0/json,707d3e47a92fa0756dba406fef964afd19b43983dbeb95fda408c9915b78cd18
+psutil,7.2.2,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/psutil/7.2.2/json,1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979
+py-key-value-aio,0.4.6,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/py-key-value-aio/0.4.6/json,820b30c7959fc738ea3d00160cdb10cd258f51e38737b2add530defeea1ded77
+pycparser,3.12,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/pycparser/3.12/json,a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+pydantic,2.14.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pydantic/2.14.4/json,653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc
+pydantic-core,2.50.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pydantic-core/2.50.5/json,a9bcf23628860d5a90cacdc188ee3b7d0547a38eb985214f03e7002a6ca0e558
+pydantic-settings,2.16.4,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pydantic-settings/2.16.4/json,4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75
+pydub,0.25.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pydub/0.25.1/json,65617e33033874b59d87db603aa1ed450633288aefead953b30bded59cb599a6
+pygments,2.21.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-2-Clause,https://pypi.org/pypi/pygments/2.21.0/json,2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+pyjwt,2.15.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pyjwt/2.15.1/json,42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193
+pyloudnorm,0.2.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pyloudnorm/0.2.0/json,9bb69afb904f59d007a7f9ba3d75d16fb8aeef35c44d6df822a9f192d69cf13f
+pyopenjtalk,0.4.1,voicebox-requirements.txt,Built into bundled wheel,MIT and separate native and voice notices,https://pypi.org/pypi/pyopenjtalk/0.4.1/json,d5ada46f7fc2b52c1c79c273eb9668ff6ad7ab276a8db9d8be119ef93440f0dc
+pyparsing,3.3.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pyparsing/3.3.3/json,ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4
+pyperclip,1.11.0,voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/pyperclip/1.11.0/json,299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273
+pypinyin,0.55.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pypinyin/0.55.0/json,d53b1e8ad2cdb815fb2cb604ed3123372f5a28c6f447571244aca36fc62a286f
+pypinyin-dict,0.9.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/pypinyin-dict/0.9.0/json,10cfbe40af87d704b867533177be8cd72837da9e224755dd275798e88097067a
+python-dateutil,4.0.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/python-dateutil/4.0.0/json,a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c
+python-dotenv,1.2.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/python-dotenv/1.2.4/json,42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc
+python-multipart,0.0.34,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/python-multipart/0.0.34/json,ebacd224bd686eee2f9aa1066a657affe07435a185834e05e5235e2e59173e91
+pytz,2026.6,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pytz/2026.6/json,7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3
+pyyaml,6.0.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/pyyaml/6.0.4/json,4d30c2f186612bd2f9f07c08a4c96721af59cfc8da3ec7cb27dfa2834e8bb019
+qwen-tts-compat,0.1.1.post1,voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/qwen-tts-compat/0.1.1.post1/json,38ea5f5f51c789988f8b4c28a1726b5bce57ca5a5f8ed437ae4313142f34477b
+rdflib,7.6.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/rdflib/7.6.0/json,30c0a3ebf4c0e09215f066be7246794b6492e054e782d7ac2a34c9f70a15e0dd
+referencing,0.37.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/referencing/0.37.0/json,381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+regex,2026.12.8,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0 AND CNRI-Python,https://pypi.org/pypi/regex/2026.12.8/json,3a0c7deae9ff047885d72e099c38f1431733c492869e524d13a89cdfbd0be149
+requests,2.34.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/requests/2.34.2/json,2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+rfc3986,1.5.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache 2.0,https://pypi.org/pypi/rfc3986/1.5.0/json,a86d6e1f5b1dc238b218b012df0aa79409667bb209e58da56d0b94704e712a97
+rich,15.0.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/rich/15.0.0/json,33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
+rich-rst,2.2.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/rich-rst/2.2.0/json,1ea1c43813dc4a8d86475fce27ffb74e0ada3d4656c9f8130ba2a59868055fe9
+rpds-py,2026.9.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/rpds-py/2026.9.1/json,e21c1429e205828ea886a2293a4a2c8e01f4c25d9893ca330e97a6cf73f52e7b
+safehttpx,0.1.7,voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/safehttpx/0.1.7/json,c4f4a162db6993464d7ca3d7cc4af0ffc6515a606dfd220b9f82c6945d869cde
+safetensors,0.8.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache Software License,https://pypi.org/pypi/safetensors/0.8.0/json,c80201d22cbf405b80647a60ada77bba06c8fba2da2743ba1e89cdcc39a81f25
+scikit-learn,1.10.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/scikit-learn/1.10.0/json,1b720c74eed9c234ad3aa9d7310ca2fe51c1db6c17306581000714d8d84c583a
+scipy,1.17.1,voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/scipy/1.17.1/json,cc90d2e9c7e5c7f1a482c9875007c095c3194b1cfedca3c2f3291cdc2bc7c086
+scipy,1.18.1,mlx-requirements.txt,On demand,BSD License,https://pypi.org/pypi/scipy/1.18.1/json,7bbf207c4453ce1ad2e00b17313852b33310b83090c2311bdaf97f93c0380d12
+segments,2.4.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache 2.0,https://pypi.org/pypi/segments/2.4.0/json,4021dc67f201cc03c864c74c618bdb163b1af629da3040babbaa37d8813f3db0
+semantic-version,2.10.0,voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/semantic-version/2.10.0/json,de78a3b8e0feda74cabc54aab2da702113e33ac9d9eb9d2389bcf1f58b7d9177
+sentencepiece,0.2.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/sentencepiece/0.2.3/json,9b39b16b889c9d3be4f00f1a0a4283ee81ad8af745d48023e5ab18c724019c08
+setuptools,84.2.1,mlx-requirements.txt / voicebox-requirements.txt / build-requirements.txt,On demand,MIT,https://pypi.org/pypi/setuptools/84.2.1/json,ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
+setuptools-scm,9.2.2,voicebox-build-requirements.txt,Build only,MIT License,https://pypi.org/pypi/setuptools-scm/9.2.2/json,30e8f84d2ab1ba7cb0e653429b179395d0c33775d54807fc5f1dd6671801aef7
+shellingham,1.5.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,ISC License,https://pypi.org/pypi/shellingham/1.5.4/json,7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686
+smart-open,10.0.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/smart-open/10.0.3/json,675c34412305b63eb8baa4d85e92f4bf939b7393b68fe1bdcabf8977cecc07ab
+sounddevice,0.5.6,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/sounddevice/0.5.6/json,e3aef00ad8b1d1740eb66d9a7671eab88a4d2b8fa4ab33498d742e63b65c309c
+soundfile,0.14.0,voicebox-requirements.txt,On demand,BSD 3-Clause License,https://pypi.org/pypi/soundfile/0.14.0/json,d828d35a059626da52f1415b5faee610aeab393319cb3fc4a9aef47b619fc14c
+sox,1.5.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/sox/1.5.0/json,12c7be5bb1f548d891fe11e82c08cf5f1a1d74e225298f60082e5aeb2469ada0
+soxr,1.2.0,voicebox-requirements.txt,On demand,LGPL-2.1-or-later,https://pypi.org/pypi/soxr/1.2.0/json,0dd13ee4fae09ab295b93378305b925f1c5fa86b55358a8e08c9362425e4c2c0
+spacy,3.8.21,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/spacy/3.8.21/json,11e568d2d6bd293ae05ae9539922a730e3ba5a59e136cf68e0b71c55062de3c4
+spacy-curated-transformers,0.3.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/spacy-curated-transformers/0.3.1/json,503559b6a1d6e44ec2c978e18ed871ce5c3d56871dc9216c0e1523428204e610
+spacy-legacy,3.0.12,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/spacy-legacy/3.0.12/json,476e3bd0d05f8c339ed60f40986c07387c0a71479245d6d0f4298dbd52cda55f
+spacy-loggers,1.0.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/spacy-loggers/1.0.5/json,196284c9c446cc0cdb944005384270d775fdeaf4f494d8e269466cfa497ef645
+sqlalchemy,2.1.10,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/sqlalchemy/2.1.10/json,6db111e4c7493793a60293b8cb13040837f04a64d474b72d1f29d17712f4e5b9
+srsly,2.5.6,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/srsly/2.5.6/json,f83c773e94bed633463b966b720c1f998c23959d41f34f95059ea81f9aff3b1d
+sse-starlette,3.7.1,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/sse-starlette/3.7.1/json,c1bb3af0508c6c24cd4ab6257047654bbec01456a424bed36b36e8020cd7a37f
+starlette,1.10.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/starlette/1.10.0/json,478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4
+sympy,1.14.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD,https://pypi.org/pypi/sympy/1.14.0/json,e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
+termcolor,3.4.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/termcolor/3.4.0/json,eacb73868bc126e423bce347b91a8bbe437851dd2ac6adaf917bfcb087b44d76
+thinc,10.0.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/thinc/10.0.0/json,eb15f97529d3c50303f5c58bf87a85fe59d20e892b1303616ee0a3b93aa5db0a
+threadpoolctl,3.8.0,voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/threadpoolctl/3.8.0/json,f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da
+tokenizers,0.23.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache Software License,https://pypi.org/pypi/tokenizers/0.23.3/json,68649e97d5b43c44c031d8d848874a6eecae8f8fe40ea989aa777a5a83aca716
+tomlkit,0.14.0,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/tomlkit/0.14.0/json,592064ed85b40fa213469f81ac584f67a4f2992509a7c3ea2d632208623a3680
+tomlkit,0.15.3,mlx-requirements.txt,On demand,MIT,https://pypi.org/pypi/tomlkit/0.15.3/json,a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1
+torch,2.15.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib,https://pypi.org/pypi/torch/2.15.0/json,593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438
+torchaudio,2.11.1,voicebox-requirements.txt,On demand,BSD License,https://pypi.org/pypi/torchaudio/2.11.1/json,917667ab3e357d286b0e2405a33dc538e4344d554b72e1b2b03382a4352ca857
+tqdm,4.70.1,mlx-requirements.txt / voicebox-requirements.txt,On demand,MPL-2.0 AND MIT,https://pypi.org/pypi/tqdm/4.70.1/json,c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73
+transformers,5.20.2,voicebox-requirements.txt,On demand,Apache 2.0 License,https://pypi.org/pypi/transformers/5.20.2/json,7ae75dbc1fb3922aff1b6c97b9e5479d6cf26fd86a8866bfb71324190479f807
+transformers,5.27.0,mlx-requirements.txt,On demand,Apache 2.0 License,https://pypi.org/pypi/transformers/5.27.0/json,ce1887eb0c67d2d2a9fb7638c3f979a4b0619845ac9343a88a0c3bf7068d3b84
+truststore,0.10.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/truststore/0.10.5/json,9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
+typer,0.29.3,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/typer/0.29.3/json,1fd37275046faecc86caa2e0e313978c10db71533fc0fe1a48f4e03a60efc23c
+typing-extensions,4.16.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,PSF-2.0,https://pypi.org/pypi/typing-extensions/4.16.0/json,481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+typing-inspection,0.4.5,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/typing-inspection/0.4.5/json,bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39
+tzdata,2026.6,mlx-requirements.txt / voicebox-requirements.txt,On demand,Apache-2.0,https://pypi.org/pypi/tzdata/2026.6/json,0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec
+uncalled-for,0.6.4,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/uncalled-for/0.6.4/json,41967c9b51d67f50e98331fe137fe4d7d6143498c0da666c4b76e1f1a90fdcd4
+unidic-lite,1.0.8,voicebox-requirements.txt,On demand,MIT AND BSD-3-Clause,https://pypi.org/pypi/unidic-lite/1.0.8/json,db9d4572d9fdd4d00a97949d4b0741ec480ee05a7e7e2e32f547500dae27b245
+uritemplate,4.2.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD 3-Clause OR Apache-2.0,https://pypi.org/pypi/uritemplate/4.2.0/json,962201ba1c4edcab02e60f9a0d3821e82dfc5d2d6662a21abd533879bdb8a686
+urllib3,2.8.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/urllib3/2.8.0/json,0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+uvicorn,0.56.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/uvicorn/0.56.0/json,978b4f27e7959078085df9213cc290aa1e3eb03de47dbee9dc3522dbd861827d
+uvloop,0.24.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT License,https://pypi.org/pypi/uvloop/0.24.0/json,06e00a1e65db34189c5ad61e6242a8a4584b0c3c40f1af10896559cedc6b6fa6
+wasabi,0.10.1,voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/wasabi/0.10.1/json,fe862cc24034fbc9f04717cd312ab884f71f51a8ecabebc3449b751c2a649d83
+wasabi,1.1.3,mlx-requirements.txt,On demand,MIT,https://pypi.org/pypi/wasabi/1.1.3/json,f76e16e8f7e79f8c4c8be49b4024ac725713ab10cd7f19350ad18a8e3f71728c
+watchfiles,1.3.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/watchfiles/1.3.0/json,bbc1198edfdc90fda0600f825aa94150f428dfcbf8138746f55998e0e660d64c
+weasel,1.1.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT,https://pypi.org/pypi/weasel/1.1.0/json,032e1df5a2d017689bbf1bc8e39cb33b521ea6eabf1f4c324ed02fcd961da884
+webrtcvad-wheels,2.0.14.post1,mlx-requirements.txt,On demand,MIT,https://pypi.org/pypi/webrtcvad-wheels/2.0.14.post1/json,132ffb4ca996d321f0226d0e01aec229277306f3b86b1dada549b0b063601fce
+websockets,17.4,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-3-Clause,https://pypi.org/pypi/websockets/17.4/json,bcad49104711f88b2b7c3ba166de172857d837248205e541b044a552558fecc3
+wrapt,2.5.2,mlx-requirements.txt / voicebox-requirements.txt,On demand,BSD-2-Clause,https://pypi.org/pypi/wrapt/2.5.2/json,e57d79e3338b3cecee1dd80d6ef8f945f8ea7b92f0d8d5591f840ffa0afc14dc
+en_core_web_sm,3.8.0,mlx-requirements.txt / voicebox-requirements.txt,On demand,MIT package. See LICENSES_SOURCES in the pinned wheel for separate data terms including OntoNotes.,https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl,1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85

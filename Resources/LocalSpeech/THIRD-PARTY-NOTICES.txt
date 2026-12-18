@@ -1,0 +1,138 @@
+Read Text licensing scope
+The MIT license in Read-Text-LICENSE.txt applies to the original Read Text
+source code only. Third-party code, models, dictionaries, voice data
+and other third-party assets remain under their own terms.
+
+The Read Text app icon is excluded from the MIT license for the code.
+To the extent of the rights held by the project owner, the icon may be
+redistributed with Read Text software and its source code, including as
+part of its app bundle, installation media or source tree. Standalone use
+requires separate permission from the rights holder, jiediking. Other
+rights in the artwork are reserved.
+
+For Open JTalk, HTS Engine, MeCab and the dictionary notices from the
+pyopenjtalk 0.4.1 source distribution, see NATIVE-NOTICES.txt.
+The dictionary notice is included for reference regardless of whether
+dictionary data is downloaded separately.
+
+Third-party notices for Read Text
+CPython 3.12 managed runtime changes
+https://github.com/python/cpython/tree/e79b33bf3427390b8b1532463d18001a08f23c39
+Read Text replaces the portable CPython 3.12.16 http.client and _socket modules
+with the upstream 3.12 versions containing HTTP framing and address resolution
+corrections. The native module is compiled for macOS arm64. No other modules
+are replaced. See native/python/LICENSE in the packaged app for the complete
+Python license and copyright notices. The installer also retains this license
+in the managed interpreter directory as LICENSE-CPython-modules.txt.
+
+MLX Audio 0.6.10 (downloaded on request)
+Read Text defers the SciPy import in resample.py in newly installed environments.
+The resampling algorithms and the license distributed with MLX Audio are unchanged.
+
+Transformers 5.20.2 (downloaded on request with Voicebox)
+Read Text defers the sklearn.metrics import in generation/candidate_generator.py.
+The original license and attribution remain in the installed package.
+
+qwen-tts-compat 0.1.1.post1 (downloaded on request for new Voicebox installations)
+https://pypi.org/project/qwen-tts-compat/0.1.1.post1/
+This unofficial fork by Cezar Cocu adapts Qwen3-TTS for Transformers 5.
+Upstream project https://github.com/QwenLM/Qwen3-TTS
+The wheel includes the Apache License 2.0. Model weights have separate terms.
+
+unidic-lite 1.0.8 (downloaded during Voicebox setup)
+https://pypi.org/project/unidic-lite/1.0.8/
+Python wrapper, Copyright 2020 Paul McCann, MIT (LICENSE).
+UniDic 2.1.2 dictionary, Copyright (c) 2011-2017, The UniDic Consortium.
+See LICENSE.unidic in the source archive for the BSD-3-Clause terms.
+
+Voicebox 0.7.2 (downloaded on request and patched for Read Text)
+https://github.com/jamiepine/voicebox/tree/v0.7.2
+MIT License
+
+Copyright (c) 2026 Voicebox Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+pyopenjtalk 0.4.1 (arm64 build) — https://github.com/r9y9/pyopenjtalk
+The pyopenjtalk package is licensed under the MIT "Expat" License:
+
+> Copyright (c) 2018: Ryuichi Yamamoto.
+>
+> Permission is hereby granted, free of charge, to any person obtaining
+> a copy of this software and associated documentation files (the
+> "Software"), to deal in the Software without restriction, including
+> without limitation the rights to use, copy, modify, merge, publish,
+> distribute, sublicense, and/or sell copies of the Software, and to
+> permit persons to whom the Software is furnished to do so, subject to
+> the following conditions:
+>
+> The above copyright notice and this permission notice shall be
+> included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+> EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+> MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+> IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+> CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+> TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+> SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+# ----------------------------------------------------------------- #
+#           HTS Voice "Mei"                                         #
+#           released by MMDAgent Project Team                       #
+#           http://www.mmdagent.jp/                                 #
+# ----------------------------------------------------------------- #
+#                                                                   #
+#  Copyright (c) 2009-2013  Nagoya Institute of Technology          #
+#                           Department of Computer Science          #
+#                                                                   #
+# Some rights reserved.                                             #
+#                                                                   #
+# This work is licensed under the Creative Commons Attribution 3.0  #
+# license.                                                          #
+#                                                                   #
+# You are free:                                                     #
+#  * to Share - to copy, distribute and transmit the work           #
+#  * to Remix - to adapt the work                                   #
+# Under the following conditions:                                   #
+#  * Attribution - You must attribute the work in the manner        #
+#    specified by the author or licensor (but not in any way that   #
+#    suggests that they endorse you or your use of the work).       #
+# With the understanding that:                                      #
+#  * Waiver - Any of the above conditions can be waived if you get  #
+#    permission from the copyright holder.                          #
+#  * Public Domain - Where the work or any of its elements is in    #
+#    the public domain under applicable law, that status is in no   #
+#    way affected by the license.                                   #
+#  * Other Rights - In no way are any of the following rights       #
+#    affected by the license:                                       #
+#     - Your fair dealing or fair use rights, or other applicable   #
+#       copyright exceptions and limitations;                       #
+#     - The author's moral rights;                                  #
+#     - Rights other persons may have either in the work itself or  #
+#       in how the work is used, such as publicity or privacy       #
+#       rights.                                                     #
+#  * Notice - For any reuse or distribution, you must make clear to #
+#    others the license terms of this work. The best way to do this #
+#    is with a link to this web page.                               #
+#                                                                   #
+# See http://creativecommons.org/ for details.                      #
+# ----------------------------------------------------------------- #
+
+HTS Voice "Mei" license terms: https://creativecommons.org/licenses/by/3.0/

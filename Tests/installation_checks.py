@@ -1,0 +1,317 @@
+"""Managed installer tests. Temporary services, no external downloads."""
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+
+RESOURCES = Path(__file__).resolve().parents[1] / "Resources/LocalSpeech"
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = root = Path(temp.name) / "测试 account"
+        self.resources = root / "scripts"
+        self.resources.mkdir(parents=True)
+        for name in ("read-text-local.sh", "portable-python.sh", "runtime-version"):
+            shutil.copyfile(RESOURCES/name, self.resources/name)
+        self.launcher = self.resources/"read-text-local.sh"
+        self.env = dict(HOME=str(root), READTEXT_LOCAL_ROOT=str(root), PATH="/bin:/usr/bin")
+        payload = self.resources/"native/python"
+        payload.mkdir(parents=True)
+        hashes = []
+        for name in ("client.py", "_socket.cpython-312-darwin.so", "LICENSE"):
+            (payload/name).write_bytes(b"patched")
+            hashes.append(hashlib.sha256(b"patched").hexdigest()+"  "+name+"\n")
+        checksums = "".join(hashes).encode()
+        (payload/"SHA256SUMS").write_bytes(checksums)
+        key = hashlib.sha256(checksums).hexdigest()[:12]
+        self.python = root/f"tools/python-20261211-{key}/bin/python3.12"
+        self.python.parent.mkdir(parents=True)
+        self.python.write_text(r'''#!/bin/zsh -f
+case "$*" in
+    *"managed.py mlx 0"*|*"managed.py voicebox 0"*)
+        [[ "$HOME" == "$TMPDIR"* && "$HF_HUB_CACHE" == "$TMPDIR"* && "$HF_HUB_OFFLINE" == 1 ]] || exit 7
+        [[ -d .repair-previous && ! -e provisioned ]] || exit 8
+        [[ "$FAIL_HEALTH" == 1 ]] && exit 9
+        touch verified ;;
+    *"-m venv"*) dir="${@[-1]}"; mkdir -p "$dir/bin"; cp "$0" "$dir/bin/python" ;;
+    *"--help"*) echo 'off, raw]' ;;
+    *"-m pip"*"install"*)
+        print 'Progress 2048 of 4096'
+        print 'sensitive installer output'
+        if [[ "$HOLD" == pip ]]; then
+            touch "$TMPDIR/unpacked" "$HOME/running"
+            exec sleep 12
+        fi ;;
+esac
+exit 0
+''')
+        self.python.chmod(0o700)
+        for name in ("models/shared", "voicebox/v2/data/voice.db", "mlx/v2/identity/pair.json"):
+            path = root/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"keep")
+
+    def run_install(self, provider, cancel=False, action="prepare", **kwargs):
+        with subprocess.Popen(["/bin/zsh", "-f", self.launcher, action, provider],
+                              env=dict(self.env, **kwargs), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as child:
+            if cancel:
+                for _ in range(400):
+                    if (self.root/"running").exists() or child.poll() is not None:
+                        break
+                    time.sleep(.01)
+                child.terminate()
+            out, err = child.communicate(timeout=8)
+            if cancel:
+                self.assertEqual(child.returncode, 130, err)
+                (self.root/"running").unlink()
+            return child.returncode, out.splitlines(), err
+
+    def test_bad_module_keeps_old_interpreter_and_service(self):
+        runtime = self.root/"mlx/v2"
+        old = self.root/"tools/python-20261211/bin/python3.12"
+        old.parent.mkdir(parents=True)
+        self.python.rename(old)
+        self.python.parent.rmdir()
+        self.python.parents[1].rmdir()
+        (runtime/"venv/bin").mkdir(parents=True)
+        (runtime/"venv/bin/python").symlink_to(old)
+        (runtime/"provisioned").write_text("2")
+        part = self.root/"tools/20261211.tar.gz.part"
+        with tarfile.open(part, "w:gz") as bundle:
+            bundle.add(old, arcname="python/bin/python3.12")
+        script = self.resources/"portable-python.sh"
+        script.write_text(re.sub(r'archive_sha=[a-f0-9]+', 'archive_sha='+hashlib.sha256(
+            part.read_bytes()).hexdigest(), script.read_text()))
+        (self.resources/"native/python/client.py").write_bytes(b"changed")
+        self.assertEqual(self.run_install("mlx", action="update")[0], 12)
+        self.assertTrue(old.is_file())
+        self.assertEqual((runtime/"venv/bin/python").resolve(), old)
+        self.assertFalse(self.python.exists())
+        self.assertFalse((runtime/".repair-previous").exists())
+
+    def test_update_rollback_and_commit(self):
+        runtime = self.root/"mlx/v2"
+        (runtime/"venv/bin").mkdir(parents=True)
+        shutil.copy(self.python, runtime/"venv/bin/python")
+        (runtime/"venv/original").touch()
+        (runtime/"provisioned").write_text("2")
+        (runtime/"installed-version").write_text("2")
+        for cancel in (False, True):
+            code, _, _ = self.run_install("mlx", cancel=cancel, action="update",
+                                           FAIL_HEALTH="1", HOLD="pip" if cancel else "")
+            self.assertEqual(code, 130 if cancel else 16)
+            self.assertTrue((runtime/"venv/original").exists())
+            self.assertTrue((runtime/"installed-version").exists())
+            self.assertFalse((runtime/".repair-previous").exists())
+        code, steps, error = self.run_install("mlx", action="update")
+        self.assertEqual(code, 0, error)
+        self.assertIn("updating", steps)
+        self.assertNotIn("repairing", steps)
+        self.assertTrue((runtime/"verified").exists())
+        self.assertFalse((runtime/"venv/original").exists())
+        self.assertFalse((runtime/".repair-previous").exists())
+        self.assertTrue((runtime/"provisioned").exists())
+        for path in ("models/shared", "voicebox/v2/data/voice.db", "mlx/v2/identity/pair.json"):
+            self.assertEqual((self.root/path).read_bytes(), b"keep")
+
+    def test_cancel_install_components(self):
+        for provider in ["mlx", "voicebox"]:
+            runtime = self.root/provider/"v2"
+            _, lines, _ = self.run_install(provider, True, HOLD="pip")
+            self.assertIn("component 2048 4096", lines)
+            self.assertNotIn("sensitive installer output", lines)
+            for name in ["venv", ".preparing", "provisioned", "dependencies.txt", "voicebox-0.7.2"]:
+                self.assertFalse((runtime/name).exists(), name)
+            self.assertFalse(list(runtime.glob(".install.*")))
+            self.assertTrue(self.python.exists())
+            for name in ("models/shared", "voicebox/v2/data/voice.db", "mlx/v2/identity/pair.json"):
+                self.assertEqual((self.root/name).read_bytes(), b"keep")
+
+    def voicebox_components(self):
+        native = self.resources/"native"
+        native.mkdir(exist_ok=True)
+        wheel = native/"pyopenjtalk-0-cp312-cp312-macosx_26_0_arm64.whl"
+        wheel.write_bytes(b"fixture")
+        (native/"SHA256SUMS").write_text(hashlib.sha256(wheel.read_bytes()).hexdigest()+"  "+wheel.name+"\n")
+        (self.resources/"voicebox-requirements.txt").write_text("fixture\n")
+
+    def test_voicebox_update(self):
+        self.voicebox_components()
+        runtime = self.root/"voicebox/v2"
+        (runtime/"venv/bin").mkdir(parents=True)
+        shutil.copy(self.python, runtime/"venv/bin/python")
+        (runtime/"streaming").mkdir()
+        (runtime/"streaming/original").touch()
+        (runtime/"provisioned").write_text("2")
+        archive = runtime/"voicebox-0.7.2.tar.gz"
+        source = self.root/"main.py"
+        source.write_text("old\n")
+        with tarfile.open(archive, "w:gz") as bundle:
+            bundle.add(source, arcname="voicebox-0.7.2/backend/main.py")
+        patch = self.resources/"voicebox-0.7.2.patch"
+        patch.write_text("--- a/backend/main.py\n+++ b/backend/main.py\n@@ -1 +1 @@\n-old\n+new\n")
+        launcher = re.sub(r"checksum=[0-9a-f]{64}", "checksum="+hashlib.sha256(archive.read_bytes()).hexdigest(),
+                          self.launcher.read_text())
+        self.launcher.write_text(re.sub(r'[0-9a-f]{64}  -', hashlib.sha256(patch.read_bytes()).hexdigest()+"  -", launcher))
+        for failure in ("1", "0"):
+            code, _, error = self.run_install("voicebox", action="update", FAIL_HEALTH=failure)
+            self.assertEqual(code, 16 if failure == "1" else 0, error)
+            self.assertEqual((runtime/"streaming/original").exists(), failure == "1")
+            self.assertEqual((runtime/"data/voice.db").read_bytes(), b"keep")
+            self.assertFalse((runtime/".repair-previous").exists())
+        self.assertTrue((runtime/"verified").exists())
+        self.assertEqual((runtime/"voicebox-0.7.2/backend/main.py").read_text(), "new\n")
+
+    def test_voicebox_backend_cancel_and_repair(self):
+        self.voicebox_components()
+        fetch = self.root/"fetch"
+        fetch.write_text(r'''#!/bin/zsh -f
+for arg in "$@"; do
+    if [[ "$last" == --dump-header ]]; then headers="$arg"; fi
+    last="$arg"
+done
+printf 'HTTP/2 200\r\nContent-Length: 16\r\n\r\n' > "$headers"
+printf 12345678 > "$last"
+sleep .65
+touch "$HOME/running"
+exec sleep 12
+''')
+        fetch.chmod(0o700)
+        self.launcher.write_text(self.launcher.read_text().replace("/usr/bin/curl", '"$data_root/fetch"'))
+        runtime = self.root/"voicebox/v2"
+        for repair in (False, True):
+            if repair:
+                (runtime/"venv").mkdir()
+                (runtime/"venv/original").touch()
+                (runtime/"provisioned").write_text("2")
+            _, lines, _ = self.run_install("voicebox", True, action="repair" if repair else "prepare")
+            self.assertIn("backend 8 16", lines)
+            self.assertFalse((runtime/"voicebox-0.7.2.tar.gz.part").exists())
+            self.assertFalse((runtime/"dependencies.txt").exists())
+            self.assertFalse((runtime/".repair-previous").exists())
+            self.assertEqual((runtime/"venv/original").exists(), repair)
+            self.assertEqual((runtime/"provisioned").exists(), repair)
+            self.assertEqual((runtime/"data/voice.db").read_bytes(), b"keep")
+
+    def test_real_range_retry(self):
+        # Use real curl on loopback with a synthetic interpreter archive.
+        archive = self.root/"payload.tar.gz"
+        pad = self.root/"payload"
+        pad.write_bytes(os.urandom(1024 * 1024))
+        with tarfile.open(archive, "w:gz") as bundle:
+            bundle.add(self.python, arcname="python/bin/python3.12")
+            bundle.add(pad, arcname="python/data")
+            for directory in ("http", "lib-dynload"):
+                bundle.add(pad, arcname=f"python/lib/python3.12/{directory}/fixture")
+        data = archive.read_bytes()
+        self.python.unlink()
+        self.python.parent.rmdir()
+        self.python.parent.parent.rmdir()
+        requests = []
+        hit = self.root/"running"
+
+        class Server(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                header = self.headers.get("Range")
+                requests.append(header)
+                start = int(header[6:-1]) if header else 0
+                self.send_response(206 if header else 200)
+                self.send_header("Accept-Ranges", "bytes")
+                if header:
+                    self.send_header("Content-Range", f"bytes {start}-{len(data)-1}/{len(data)}")
+                self.send_header("Content-Length", str(len(data)-start))
+                self.end_headers()
+                if len(requests) == 1:
+                    self.wfile.write(data[:262144])
+                    time.sleep(.65)
+                    hit.touch()
+                    time.sleep(.6)
+                else:
+                    self.wfile.write(data[start:])
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Server) as http:
+            threading.Thread(target=http.serve_forever, daemon=True).start()
+            try:
+                portable = self.resources/"portable-python.sh"
+                script = re.sub(r'    archive_sha=[a-f0-9]+', '    archive_sha='+hashlib.sha256(data).hexdigest(), portable.read_text())
+                script = re.sub(r'https://github.com/[^"]+', f'http://127.0.0.1:{http.server_port}/test', script)
+                portable.write_text(script)
+                self.launcher.write_text(self.launcher.read_text().replace("'=https'", "'=http'"))
+                _, lines, _ = self.run_install("mlx", True)
+                self.assertIn(f"runtime 262144 {len(data)}", lines)
+                part = self.root/"tools/20261211.tar.gz.part"
+                self.assertEqual(part.stat().st_size, 262144)
+                status, _, err = self.run_install("mlx")
+                self.assertEqual(status, 0, err)
+                self.assertEqual(requests, [None, "bytes=262144-"])
+                self.assertFalse(part.exists())
+                lib = self.python.parents[1]/"lib/python3.12"
+                self.assertEqual((lib/"http/client.py").read_bytes(), b"patched")
+                self.assertEqual((lib/"lib-dynload/_socket.cpython-312-darwin.so").read_bytes(), b"patched")
+                self.assertTrue((self.root/"mlx/v2/provisioned").exists())
+            finally:
+                http.shutdown()
+
+    def test_resume_and_fallback(self):
+        # Fake only curl and the digest. A non-tar payload must not get through extraction.
+        self.python.unlink()
+        fetch = self.root/"fetch"
+        fetch.write_text(r'''#!/bin/zsh -f
+for arg in "$@"; do
+    if [[ "$last" == --dump-header ]]; then headers="$arg"; fi
+    last="$arg"
+done
+if [[ "$*" == *"--continue-at"* ]]; then
+    echo resume >> "$HOME/log"
+    [[ "$REJECT" != 1 ]] || exit 33
+    [[ "$REJECT" != offline ]] || exit 7
+    printf 'HTTP/2 206\r\nContent-Range: bytes 4-7/8\r\n\r\n' > "$headers"
+    printf 5678 >> "$last"
+else
+    echo full >> "$HOME/log"
+    printf 'HTTP/2 302\r\nContent-Length: 1\r\n\r\nHTTP/2 200\r\nAccept-Ranges: bytes\r\nContent-Length: 8\r\n\r\n' > "$headers"
+    printf 1234 > "$last"
+    if [[ "$HOLD" == fetch ]]; then
+        sleep 0.65
+        touch "$HOME/running"
+        exec sleep 12
+    fi
+    printf 5678 >> "$last"
+fi
+''')
+        fetch.chmod(0o700)
+        for path in (self.launcher, self.resources/"portable-python.sh"):
+            path.write_text(path.read_text().replace("/usr/bin/curl", '"$data_root/fetch"'))
+        part = self.root/"tools/20261211.tar.gz.part"
+        for reject in ("0", "1"):
+            _, lines, _ = self.run_install("voicebox", True, HOLD="fetch")
+            self.assertIn("runtime 4 8", lines)
+            self.assertEqual(part.read_bytes(), b"1234")
+            status, _, _ = self.run_install("mlx", REJECT="offline")
+            self.assertEqual(status, 11)
+            self.assertEqual(part.read_bytes(), b"1234")
+            status, _, _ = self.run_install("mlx", REJECT=reject)
+            self.assertEqual(status, 12)  # Intentionally wrong final SHA-256.
+            self.assertFalse(part.exists())
+            self.assertFalse(list((self.root/"mlx/v2").glob(".install.*")))
+            self.assertEqual((self.root/"log").read_text().splitlines(), ["full", "resume", "resume", "full"])
+            (self.root/"log").unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()

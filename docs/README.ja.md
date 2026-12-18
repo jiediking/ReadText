@@ -1,0 +1,103 @@
+# <img src="../Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" width="48" alt="" align="center"> Read Text
+
+[English](../README.md) · [简体中文](README.zh-CN.md) · **日本語**
+
+Mac でテキストを選択し、<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>R</kbd> を押すと、読み上げが始まります。英語と中国語では、元の画面で読み上げ中の単語や文をハイライトで追えます。クリップボードの内容は変わりません。
+
+## Mac にインストールする
+
+**Apple シリコン · macOS 27 以降** · 公開後に利用できます。
+
+**[DMG をダウンロード（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
+
+**ターミナルからインストール** · 次のコマンドでアプリをダウンロードし、検証後に `/Applications` にインストールされます。
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
+```
+
+「アプリケーション」から **Read Text** を開きます。このバージョンは Apple の公証を受けていません。macOS のセキュリティに関するメッセージを確認してください。
+
+![再生イメージ。読み上げ中の単語がオレンジ色でハイライトされ、メニューバーの波形の下にミニプレーヤーが表示されています](reading.svg)
+
+*再生イメージ · 読み上げ中は青い波形が動きます。ページを開いたまま、一時停止、先頭からの再生、再生位置の変更ができます。*
+
+<details>
+<summary><strong>Mac でテスト版をビルドする</strong></summary>
+
+Xcode 27 とそのコマンドラインツール、Python 3.12、インターネット接続が必要です。ターミナルで Git からクローンしたプロジェクトのルートディレクトリに移動し、次のコマンドを実行します。
+
+```sh
+/bin/zsh -f Scripts/package.sh --candidate && open .build/private-candidate
+```
+
+DMG を開き、書き込み可能な専用フォルダにアプリをコピーして、そこから起動します。これで既存のアプリの上書きを防げます。テスト版の表示名は **Read Text Candidate** です。ローカル音声のデータは、初期設定ではアプリと同じフォルダに保存されます。DMG 内のアプリにはアドホック署名が付いていますが、Apple の公証は受けていません。詳しくは[ビルドガイド](CONTRIBUTING.md)をご覧ください。
+
+</details>
+
+## はじめての読み上げ
+
+### 1. 読み上げサービスを選ぶ
+
+初回起動時に **Settings → Reading** が自動的に開きます。表示されない場合は、メニューバーの波形アイコンをクリックし、**Choose a Reading Source** を選びます。アプリの表示言語は初期設定では英語です。**App Language** で簡体字中国語に切り替えられます。
+
+| やりたいこと | 選ぶ項目 | 最初の操作 |
+| --- | --- | --- |
+| API キーを使わずに Mac 上で読み上げる | **Local → MLX Audio** | **Install MLX Audio** をクリックします。 |
+| API キーを使わずに Voicebox の音声を使う | **Local → Voicebox** | **Install Voicebox** をクリックします。 |
+| モデルをダウンロードせずにクラウドの音声を使う | **OpenAI** | **Connection & Permissions** の **Project API Key** にキーを入力し、**Save Key** をクリックします。 |
+
+**ローカルで読み上げる**なら、まずは MLX Audio がおすすめです。サービスは 1 つで十分です。実行環境は自動でダウンロードされます。サービスごとに 6 GB の空き容量と、モデルの保存領域を確保してください。
+
+接続後に **Review recommended model…** をクリックし、**Qwen3-TTS 0.6B CustomVoice** をダウンロードします。準備ができたら、テキストの言語に合う音声を選び、手順 2 に進んでください。どちらのローカルサービスも試聴は不要です。
+
+**OpenAI** を選ぶと、Read Text が Mac のキーチェーンにキーを保存します。試聴用の例文や読み上げるテキストは OpenAI に送信され、API の利用料金が発生する場合があります。
+
+### 2. 選択したテキストへのアクセスを許可する
+
+**Settings → Connection & Permissions** の **Accessibility** で **Request Permission** をクリックします。Mac の「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」で、起動中のアプリをオンにします。テスト版では **Read Text Candidate** を選んでください。この権限で選択したテキストと画面上の位置を取得します。
+
+これでローカルでの読み上げを始められます。OpenAI を選んだ場合は波形アイコンのメニューで **Skip Sample** を選ぶか、**Play Sample** で試聴し、再生後に **Get Started** をクリックします。
+
+### 3. 読み上げとハイライトを試す
+
+**日本語で聴く。** 日本語に対応した音声を選び、次の例文を試してください。日本語のハイライトにはまだ対応していません。
+
+> 朝の光が水面に揺れています。一羽の白鷺が翼を広げ、飛び立ちます。
+
+**英語でハイライトを試す。** 英語に対応した音声を選び、次の例文を試してください。
+
+> Morning light ripples across the water. A white heron lifts its wings and takes flight.
+
+ブラウザかテキストエディットで、試したい例文を選択します。**Control + Option + R** を押すか、波形アイコンのメニューで **Read Selection** を選びます。元のウインドウを最前面にしておきます。英語の例文でハイライトが表示されたら、選択を解除してもハイライトは続きます。
+
+## 再生中にできること
+
+- **文ごとに追う。** メニューから **Settings → Reading → Reading Highlight** で **Word by Word** から **Sentence by Sentence** に切り替えると、すぐに反映されます。
+- **もう一度聴く。** 一時停止中もミニプレーヤーは表示されたままです。スライダーで聴きたい位置に戻れます。丸い矢印をクリックすると先頭から再生します。
+- **音声を保存する。** 停止時や再生終了時にはミニプレーヤーが閉じます。アプリを終了するまでは、波形アイコンのメニューから再生し直したり、**Save MP3** で音声を保存したりできます。保存後に **Show in Finder** を選ぶとファイルの場所がわかります。
+
+## よくある質問
+
+**音声は聞こえるのにハイライトが表示されないときは？** ハイライトは英語と中国語に対応しています。元のウインドウを最前面にしてください。初回は macOS が音声認識用のデータをダウンロードすることがあります。アプリによってはテキストの位置を取得できないので、上の英語の例文をテキストエディットで試してください。
+
+**ショートカットが反応しないときは？** 起動中のアプリにアクセシビリティの権限があるかを確認し、**Settings → Keyboard Shortcuts** を確認してください。**Read Selection** から読み上げられる場合は、ショートカットがほかのアプリと競合している可能性があります。
+
+**MP3 を保存できないときは？** 書き出しには libmp3lame を組み込んだ FFmpeg が必要です。`/opt/homebrew/bin/ffmpeg` または `/usr/local/bin/ffmpeg` にインストールしてください。
+
+<details>
+<summary><strong>サービスの切り替え、モデルの管理、実行環境の修復</strong></summary>
+
+波形アイコンのメニューからサービスを切り替えられます。初期設定では、選択中のサービスだけが自動で起動します。起動に失敗した場合は、案内に従って **Retry Startup** または **Repair Runtime** を試してください。**Update Runtime…** を使うとモデルや声のデータを残したまま実行環境を更新できます。
+
+モデルの追加や削除には **Manage Models…** を使います。同じリポジトリの同じバージョンのモデルは、両方のサービスで共有できます。共有ファイルを削除すると両方のサービスに影響する場合があります。通常版の保存先は `~/Library/Application Support/Read Text/Local Speech/` です。テスト版は上記の別の場所を使います。
+
+</details>
+
+## 関連情報
+
+[プライバシーとデータの削除](PRIVACY.md) · [セキュリティ上の問題の報告](../SECURITY.md) · [変更履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
+
+## ライセンス
+
+Copyright © 2026 jiediking. Read Text 独自のコードには [MIT ライセンス](../LICENSE)が適用されます。[アプリアイコン](../Resources/LocalSpeech/THIRD-PARTY-NOTICES.txt)は Read Text のソフトウェアやソースコードと一緒に再配布できます。アイコン単独での使用には別途許可が必要です。[第三者のコンポーネント、モデル、音声](THIRD-PARTY-NOTICES.md)には、それぞれの利用条件が適用されます。

@@ -1,0 +1,485 @@
+# Read Text changes for Voicebox v0.7.2. The original project is MIT licensed.
+# Upstream source, license and notices are available at https://github.com/jamiepine/voicebox/tree/v0.7.2.
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -351,6 +351,9 @@
+     except Exception as e:
+         logger.warning("Could not create HuggingFace cache directory: %s", e)
+ 
++    from .services import readtext_stream
++
++    readtext_stream.prepare()
+     logger.info("Ready")
+ 
+ 
+--- a/backend/backends/__init__.py
++++ b/backend/backends/__init__.py
+@@ -340,12 +340,12 @@
+         ),
+         ModelConfig(
+             model_name="qwen-custom-voice-0.6B",
+-            display_name="Qwen CustomVoice 0.6B",
++            display_name="Qwen3-TTS 0.6B",
+             engine="qwen_custom_voice",
+-            hf_repo_id="Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
++            hf_repo_id="mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16",
+             licence="Apache-2.0",
+             model_size="0.6B",
+-            size_mb=1200,
++            size_mb=2500,
+             supports_instruct=True,
+             languages=["zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"],
+         ),
+--- a/backend/routes/models.py
++++ b/backend/routes/models.py
+@@ -1,6 +1,7 @@
+ """Model management endpoints."""
+ 
+ import asyncio
++import os
+ import shutil
+ from functools import partial
+ from pathlib import Path
+@@ -453,6 +454,12 @@
+         raise HTTPException(status_code=400, detail=f"Unknown model: {request.model_name}")
+     _ensure_engine_available(config.engine)
+ 
++    if os.environ.get("READTEXT_VOICEBOX_CANCELLABLE_DOWNLOADS") == "1":
++        from ..utils import readtext_model_downloads
++
++        readtext_model_downloads.start(config)
++        return {"message": f"Model {request.model_name} download started"}
++
+     load_func = get_model_load_func(config)
+ 
+     async def download_in_background():
+@@ -480,6 +487,11 @@
+ @router.post("/models/download/cancel")
+ async def cancel_model_download(request: models.ModelDownloadRequest):
+     """Cancel or dismiss an errored/stale download task."""
++    if os.environ.get("READTEXT_VOICEBOX_CANCELLABLE_DOWNLOADS") == "1":
++        from ..utils import readtext_model_downloads
++
++        return {"stopped": await readtext_model_downloads.cancel(request.model_name)}
++
+     task_manager = get_task_manager()
+     progress_manager = get_progress_manager()
+ 
+@@ -509,6 +521,10 @@
+     hf_repo_id = config.hf_repo_id
+ 
+     try:
++        from ..services import readtext_stream
++
++        if model_name == readtext_stream.MODEL_NAME:
++            await readtext_stream.discard()
+         unload_model_by_config(config)
+ 
+         cache_dir = hf_constants.HF_HUB_CACHE
+--- a/backend/routes/openai_compat.py
++++ b/backend/routes/openai_compat.py
+@@ -79,6 +79,14 @@
+ 
+ router = APIRouter(tags=["openai-compatible"])
+ 
++
++@router.get("/readtext/stream")
++async def readtext_stream_status():
++    from ..services import readtext_stream
++
++    return {"model": readtext_stream.MODEL_NAME, "state": readtext_stream.state()}
++
++
+ # OpenAI's own model ids. They carry no engine information for us, so they
+ # resolve to whatever engine the voice profile is configured for.
+ OPENAI_MODEL_ALIASES = ("tts-1", "tts-1-hd", "gpt-4o-mini-tts")
+@@ -480,6 +488,26 @@
+         )
+         raise OpenAIError(400, f"{str(exc).rstrip('.')}.{hint}", param="model", code="engine_not_compatible") from exc
+ 
++    if (
++        engine == "qwen_custom_voice"
++        and model_size == "0.6B"
++        and preset is not None
++        and data.response_format == "wav"
++        and request.headers.get("Accept") == "audio/wav"
++        and data.speed == 1.0
++        and not data.instructions
++    ):
++        from ..services import readtext_stream
++
++        stream = readtext_stream.response(text, preset["voice_id"], profile.language or "en")
++        if stream is not None:
++            return stream
++        status = readtext_stream.state()
++        if status == "model_missing":
++            readtext_stream.prepare()
++        raise OpenAIError(503, "The Read Text model is not ready. Check Reading Settings.",
++                          code="readtext_model_not_ready")
++
+     try:
+         await ensure_model_cached_or_raise(engine, model_size or "default")
+     except HTTPException as exc:
+@@ -490,6 +518,7 @@
+             param="model",
+             code="model_not_downloaded",
+         ) from exc
++
+     await load_engine_model(engine, model_size or "default")
+     tts_model = get_tts_backend_for_engine(engine)
+ 
+--- /dev/null
++++ b/backend/services/readtext_stream.py
+@@ -0,0 +1,151 @@
++"""Serve Read Text's Qwen CustomVoice model as a stream of WAV frames."""
++
++import asyncio
++import logging
++from time import monotonic
++
++import numpy as np
++from starlette.responses import StreamingResponse
++
++from ..backends import LANGUAGE_CODE_TO_NAME
++from ..backends.mlx_thread import _run_on_mlx_thread
++from .task_queue import create_background_task
++
++logger = logging.getLogger(__name__)
++MODEL_NAME = "qwen-custom-voice-0.6B"
++MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
++REVISION = "6415d95f88be018ff9e46813119dc3bc12261328"
++_model = None
++_warmup = None
++_state = "model_missing"
++_stream_lock = asyncio.Lock()
++
++
++def prepare() -> None:
++    global _warmup, _state
++    if _model is None and (_warmup is None or _warmup.done()):
++        _state = "warming"
++        _warmup = create_background_task(preload())
++
++
++def state() -> str:
++    from .accelerator import mlx_device_wanted
++
++    if _state == "ready" and mlx_device_wanted() != "gpu":
++        return "unavailable"
++    return _state
++
++
++async def discard() -> None:
++    global _model, _state
++    if _warmup is not None:
++        await asyncio.shield(_warmup)
++    async with _stream_lock:
++        _model = None
++        _state = "model_missing"
++
++
++def snapshot(local_only: bool):
++    from pathlib import Path
++
++    from huggingface_hub import snapshot_download
++
++    folder = Path(snapshot_download(MODEL_ID, revision=REVISION, local_files_only=local_only,
++                                    allow_patterns=["*.json", "*.safetensors", "*.txt"]))
++    for asset in ("config.json", "model.safetensors", "speech_tokenizer/model.safetensors"):
++        if not (folder / asset).is_file():
++            raise FileNotFoundError(f"The cached Qwen model is missing {asset}.")
++    return folder
++
++
++def download() -> None:
++    from ..backends.base import model_load_progress
++
++    with model_load_progress(MODEL_NAME, is_cached=False):
++        snapshot(local_only=False)
++
++
++async def preload() -> None:
++    from huggingface_hub.errors import LocalEntryNotFoundError
++
++    global _state
++    started = monotonic()
++    try:
++        await _run_on_mlx_thread(_load_and_warm)
++    except (LocalEntryNotFoundError, FileNotFoundError):
++        _state = "model_missing"
++        return
++    except Exception:
++        _state = "unavailable"
++        logger.exception("Read Text could not prewarm the cached MLX model")
++        return
++    _state = "ready"
++    logger.info("Read Text Voicebox stream ready in %.2fs", monotonic() - started)
++
++
++def _load_and_warm() -> None:
++    from mlx_audio.tts import load
++    import mlx.core as mx
++
++    from . import accelerator
++
++    accelerator.apply_mlx_device()
++    if mx.default_device() != mx.Device(mx.gpu):
++        raise RuntimeError("The MLX GPU is unavailable")
++
++    model = load(str(snapshot(local_only=True)))
++    for text, speaker, language in (
++        ("The local reading engine is ready.", "Ryan", "english"),
++        ("本地朗读已准备好。", "Vivian", "chinese"),
++    ):
++        for result in model.generate_custom_voice(
++            text, speaker, language, max_tokens=32, stream=True, streaming_interval=0.32
++        ):
++            mx.eval(result.audio)
++
++    global _model
++    _model = model
++
++
++def response(text: str, speaker: str, language: str) -> StreamingResponse | None:
++    model = _model
++    if model is None or state() != "ready":
++        return None
++
++    return StreamingResponse(
++        _stream(model, text, speaker, LANGUAGE_CODE_TO_NAME.get(language, "auto")),
++        media_type="audio/wav",
++        headers={"X-Read-Text-Stream": "wav-frames"},
++    )
++
++
++async def _stream(model, text: str, speaker: str, language: str):
++    async with _stream_lock:
++        packets = _packets(model, text, speaker, language)
++        try:
++            while (packet := await _run_on_mlx_thread(next, packets, None)) is not None:
++                yield packet
++        finally:
++            # Enqueue cleanup on the same MLX thread even when the HTTP client disconnects.
++            await asyncio.shield(_run_on_mlx_thread(packets.close))
++
++
++def _packets(model, text: str, speaker: str, language: str):
++    from ..routes.openai_compat import encode_audio
++
++    # A slow sentence can exceed six codec frames per token. Keep a bounded
++    # budget, but report exhaustion to the player as an interrupted reading.
++    token_budget = min(4_096, max(120, 10 * len(model.tokenizer.encode(text))))
++    generated_tokens = 0
++    for result in model.generate_custom_voice(
++        text, speaker, language, temperature=0.7, top_p=0.95, top_k=40,
++        max_tokens=token_budget, stream=True, streaming_interval=0.32
++    ):
++        generated_tokens += result.token_count
++        if generated_tokens >= token_budget:
++            raise RuntimeError("Qwen reached the speech length limit before finishing the passage")
++        samples = np.asarray(result.audio, dtype=np.float32)
++        if samples.size:
++            if result.sample_rate != 24_000 or samples.ndim != 1 or not np.isfinite(samples).all():
++                raise ValueError("Qwen returned invalid preview audio")
++            yield encode_audio(samples, result.sample_rate, "wav")[0]
+--- a/backend/utils/progress.py
++++ b/backend/utils/progress.py
+@@ -68,6 +68,8 @@
+         total: int,
+         filename: Optional[str] = None,
+         status: str = "downloading",
++        *,
++        cancellable: bool = False,
+     ):
+         """
+         Update progress for a model download.
+@@ -105,6 +107,7 @@
+             "progress": progress_pct,
+             "filename": filename,
+             "status": status,
++            "cancellable": cancellable,
+             "timestamp": datetime.now().isoformat(),
+         }
+ 
+@@ -122,7 +125,7 @@
+         
+         # Always notify for complete/error status, or if throttle conditions are met
+         should_notify = (
+-            status in ("complete", "error") or
++            status in ("complete", "error", "cancelled") or
+             time_delta >= self.THROTTLE_INTERVAL_SECONDS or
+             progress_delta >= self.THROTTLE_PROGRESS_DELTA
+         )
+@@ -239,7 +242,7 @@
+                     yield f"data: {json.dumps(progress)}\n\n"
+ 
+                     # Stop if complete or error
+-                    if progress.get("status") in ("complete", "error"):
++                    if progress.get("status") in ("complete", "error", "cancelled"):
+                         logger.info(f"Download {progress.get('status')} for {model_name}, closing SSE connection")
+                         break
+                 except asyncio.TimeoutError:
+--- /dev/null
++++ b/backend/utils/readtext_model_downloads.py
+@@ -0,0 +1,147 @@
++"""Keep manual Read Text model downloads in a stoppable worker."""
++
++import asyncio
++import json
++import logging
++import signal
++import sys
++from dataclasses import dataclass, field
++
++from ..backends import ModelConfig
++from ..services.task_queue import create_background_task
++from .progress import get_progress_manager
++from .tasks import get_task_manager
++
++logger = logging.getLogger(__name__)
++PROGRESS_PREFIX = b"readtext-download "
++
++
++@dataclass
++class Download:
++    config: ModelConfig
++    process: asyncio.subprocess.Process | None = None
++    stopping: bool = False
++    task: asyncio.Task[str] = field(init=False)
++
++    def stop(self) -> None:
++        self.stopping = True
++        if self.process and self.process.returncode is None:
++            try:
++                self.process.kill()
++            except ProcessLookupError:
++                pass
++
++    async def run(self) -> str:
++        from ..backends.base import ANY_WEIGHT_EXTENSIONS, is_model_cached
++
++        name = self.config.model_name
++        progress = get_progress_manager()
++        tasks = get_task_manager()
++        exit_code = -signal.SIGKILL
++        error = "The download process exited before the model was ready."
++        try:
++            if not self.stopping:
++                self.process = await asyncio.create_subprocess_exec(
++                    sys.executable, "-I", "-u", sys.argv[0], "worker", name,
++                    stdout=asyncio.subprocess.PIPE,
++                )
++                if self.stopping:
++                    self.stop()
++                async for line in self.process.stdout:
++                    if not line.startswith(PROGRESS_PREFIX):
++                        continue
++                    event = json.loads(line[len(PROGRESS_PREFIX):])
++                    if event["status"] == "downloading":
++                        progress.update_progress(name, event["current"], event["total"],
++                                                 event["filename"], cancellable=True)
++                    elif event["status"] == "error":
++                        error = event["error"]
++                exit_code = await self.process.wait()
++
++            repos = (self.config.hf_repo_id, *self.config.aux_hf_repo_ids)
++            cached = all(is_model_cached(repo, weight_extensions=ANY_WEIGHT_EXTENSIONS) for repo in repos)
++            if exit_code == 0 or (self.stopping and cached):
++                tasks.complete_download(name)
++                progress.mark_complete(name)
++                from ..services import readtext_stream
++
++                if name == readtext_stream.MODEL_NAME:
++                    readtext_stream.prepare()
++                return "complete"
++            if self.stopping and exit_code == -signal.SIGKILL:
++                last = progress.get_progress(name) or {}
++                tasks.cancel_download(name)
++                progress.update_progress(name, last.get("current", 0), last.get("total", 0),
++                                         last.get("filename"), status="cancelled")
++                logger.info("Download stopped for %s (worker %s)", name,
++                            self.process.pid if self.process else "not started")
++                return "cancelled"
++            raise RuntimeError(error)
++        except asyncio.CancelledError:
++            self.stop()
++            if self.process:
++                await self.process.communicate()
++            raise
++        except Exception as exc:
++            self.stop()
++            if self.process and self.process.returncode is None:
++                await self.process.communicate()
++            tasks.error_download(name, str(exc))
++            progress.mark_error(name, str(exc))
++            return "error"
++        finally:
++            downloads.pop(name, None)
++
++
++downloads: dict[str, Download] = {}
++
++
++def start(config: ModelConfig) -> None:
++    name = config.model_name
++    if name in downloads or any(task.model_name == name for task in get_task_manager().get_pending_downloads()):
++        return
++    download = Download(config)
++    downloads[name] = download
++    get_task_manager().start_download(name)
++    get_progress_manager().update_progress(name, 0, 0, "Connecting to Hugging Face…", cancellable=True)
++    download.task = create_background_task(download.run())
++
++
++async def cancel(name: str) -> bool:
++    download = downloads.get(name)
++    if download is None:
++        progress = get_progress_manager().get_progress(name)
++        return bool(progress and progress["status"] == "cancelled")
++    download.stop()
++    # The client going away must not interrupt reaping the worker.
++    return await asyncio.shield(download.task) == "cancelled"
++
++
++async def worker(name: str) -> None:
++    from ..backends import get_model_config, get_model_load_func, track_model_download
++    from ..services import readtext_stream
++
++    config = get_model_config(name)
++    if config is None:
++        raise ValueError(f"Unknown Voicebox model: {name}")
++
++    async def forward_progress():
++        async for message in get_progress_manager().subscribe(name):
++            if message.startswith("data: "):
++                sys.stdout.buffer.write(PROGRESS_PREFIX + message[6:].strip().encode() + b"\n")
++                sys.stdout.buffer.flush()
++
++    forwarder = asyncio.create_task(forward_progress())
++    try:
++        if name == readtext_stream.MODEL_NAME:
++            await track_model_download(config, lambda: asyncio.to_thread(readtext_stream.download), force=True)
++        else:
++            await track_model_download(config, get_model_load_func(config), force=True)
++    finally:
++        forwarder.cancel()
++        await asyncio.gather(forwarder, return_exceptions=True)
++
++
++if __name__ == "__main__":
++    logging.basicConfig(level=logging.INFO)
++    asyncio.run(worker(sys.argv[1]))
+--- a/backend/utils/hf_offline_patch.py
++++ b/backend/utils/hf_offline_patch.py
+@@ -154,7 +154,8 @@
+                     try:
+                         import transformers.utils.hub as tf_hub
+-
+-                        prev_tf = tf_hub._is_offline_mode
+-                        tf_hub._is_offline_mode = True
++                        # Transformers 5 reads the Hub flag set above.
++                        if hasattr(tf_hub, "_is_offline_mode"):
++                            prev_tf = tf_hub._is_offline_mode
++                            tf_hub._is_offline_mode = True
+                     except ImportError:
+                         prev_tf = None

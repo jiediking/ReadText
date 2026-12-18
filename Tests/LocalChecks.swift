@@ -1,0 +1,994 @@
+import Foundation
+import CoreMedia
+
+@main
+enum LocalChecks {
+    @MainActor
+    static func main() async throws {
+        setlinebuf(stdout)
+        if CommandLine.arguments == [CommandLine.arguments[0], "--local-only"] {
+            do {
+                try await LocalServiceChecks.run()
+                try await LocalServiceChecks.checkSpeechPreflight()
+                try await LocalServiceChecks.checkStreamCompletion()
+                try await LocalServiceChecks.checkSharedModelDeletion()
+                try checkMLXModelQueries()
+                try checkVoiceLanguages()
+                try checkLocalWave()
+                try checkWordHighlights()
+                try LocalSpeechTimingChecks.checkFastOpening()
+            } catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+            return
+        }
+        if CommandLine.arguments == [CommandLine.arguments[0], "--openai-playback"] {
+            do { try await RealtimeChecks.playback() }
+            catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+            return
+        }
+        if CommandLine.arguments == [CommandLine.arguments[0], "--openai-comparison"] {
+            do { try await RealtimeChecks.compare() }
+            catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+            return
+        }
+        if ProcessInfo.processInfo.environment["READTEXT_LIBRARY_CHECK"] == "1" {
+            do { try await LocalServiceChecks.checkSharedModelDeletion() }
+            catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+            return
+        }
+        if ProcessInfo.processInfo.environment["READTEXT_SLOW_OPENING_CHECK"] == "1" {
+            try await LocalSpeechTimingChecks.checkSlowOpening(repetitions: 3)
+            return
+        }
+        if ProcessInfo.processInfo.environment["READTEXT_PAIRED_CHECK"] == "1" {
+            guard let root = LocalRuntime.isolatedRoot, root.resolvingSymlinksInPath().path.hasPrefix(URL(filePath: ".build").standardizedFileURL.path + "/") else {
+                print("Paired checks require a disposable root under .build")
+                exit(1)
+            }
+            for provider in LocalSpeechProvider.allCases {
+                let other: LocalSpeechProvider = provider == .mlxAudio ? .voicebox : .mlxAudio
+                let status = await LocalSpeech.probe(provider, port: provider.defaultPort)
+                let mismatch = await LocalSpeech.probe(provider, port: other.defaultPort)
+                try expect(status == .connected && mismatch == .unexpectedResponse, "Wrong service identity handling for \(provider.label) \(status) / \(mismatch)")
+                let library = LocalModelLibrary(helper: URL(filePath: "Resources/mlx-model-cache.py"), provider: provider)
+                library.refresh()
+                for _ in 0..<300 where library.operation != nil { try await Task.sleep(for: .milliseconds(50)) }
+                try expect(library.operation == nil && library.failure == nil, "Failed to load \(provider.label) catalog")
+                print("PASS \(provider.label) TLS, wrong port rejected, catalog count \(library.installed.count)")
+                if ProcessInfo.processInfo.environment["READTEXT_PAIRED_SPEECH"] == "1" {
+                    let id = provider == .mlxAudio ? LocalSpeechModel.qwenID : LocalSpeechModel.voiceboxQwen.id
+                    guard let model = library.model(id),
+                          let voice = model.voices.first(where: { $0.id.lowercased().hasSuffix("serena") }) else {
+                        throw ReadError("Missing isolated voice")
+                    }
+                    let client = LocalSpeech(provider: provider, port: provider.defaultPort, model: model)
+                    defer { client.close() }
+                    let start = ContinuousClock.now
+                    try await client.start(voice: voice.id)
+                    let probe = start.duration(to: .now)
+                    for _ in 0..<2 {
+                        var packets = 0
+                        let sent = ContinuousClock.now
+                        try await client.speak("今天早上，蓝色的邮车经过安静的河岸。") { _ in
+                            if packets == 0 { print("probe \(probe), first packet \(sent.duration(to: .now))") }
+                            packets += 1
+                        }
+                        try expect(packets > 1, "The real service did not stream")
+                    }
+                }
+            }
+            return
+        }
+        if let sample = ProcessInfo.processInfo.environment["READTEXT_ALIGNMENT_CHECK"] {
+            do {
+                if sample.hasPrefix("build25-") { try await LocalSpeechTimingChecks.checkBuild25(sample) }
+                else if sample.hasPrefix("build24-") { try await LocalSpeechTimingChecks.checkBuild24(sample) }
+                else if sample == "voicebox" { try await LocalSpeechTimingChecks.checkVoiceboxOpening() }
+                else { try checkMixedRanges(); try await LocalSpeechTimingChecks.checkMixed() }
+            } catch {
+                print("FAIL \(error.localizedDescription)")
+                exit(1)
+            }
+            return
+        }
+        do { try await LocalServiceChecks.run() }
+        catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+        do { try await LocalServiceChecks.checkStreamCompletion() }
+        catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+        try checkAppLanguage()
+        try checkAccessibleFootnotes()
+        try checkAlignedFootnotes()
+        try checkAlignedLinkSpaces()
+        try checkDirectSelection()
+        try checkWordHighlights()
+        try checkMandarinHomophoneHighlights()
+        try checkMixedRanges()
+        try LocalSpeechTimingChecks.checkMerge()
+        try LocalSpeechTimingChecks.checkFastOpening()
+        if ProcessInfo.processInfo.environment["READTEXT_TIMING_CHECK"] == "1" {
+            try await LocalSpeechTimingChecks.checkRecordings()
+        }
+        try checkSpeechPauseTiming()
+        try checkReflowedWordRanges()
+        try await checkBraveTextLayout()
+        try checkWrappedWordBounds()
+        try checkSentenceHighlights()
+        try checkSentenceWashBounds()
+        try checkSegmentation()
+        try checkResponses()
+        try await RealtimeChecks.check()
+        print("PASS Realtime latency, configuration and isolation")
+        try checkMLXModelQueries()
+        try checkVoiceLanguages()
+        try checkLocalWave()
+        try await checkLimits()
+        try checkExport()
+        try checkMP3EncoderProbe()
+        if ProcessInfo.processInfo.environment["READTEXT_AUDIO_CHECK"] == "1" {
+            try await checkPlayback()
+            await ReadingChecks.run()
+        }
+        if ProcessInfo.processInfo.environment["READTEXT_LIVE_CHECK"] == "1" {
+            try await checkOpenAI()
+        }
+    }
+
+    static func expect(_ condition: Bool, _ problem: String) throws {
+        guard condition else { throw ReadError("\(problem)") }
+    }
+
+    static func checkMLXModelQueries() throws {
+        let repo = "mlx-community/Kokoro-82M-bf16"
+        for entry in [repo, "https://huggingface.co/\(repo)", "huggingface.co/\(repo)/tree/main?show=files"] {
+            let query = try LocalModelQuery(entry)
+            try expect(query == .repository(repo), "A model link did not resolve to its repository")
+        }
+        for suffix in ["/tree/v2", "/tree/" + String(repeating: "a", count: 40),
+                       "/blob/main/config.json", "/resolve/main/file", "?revision=other", "/tree/main/extra"] {
+            let url = "https://huggingface.co/\(repo)" + suffix
+            try expect((try? LocalModelQuery(url)) == nil, "A version or file link silently selected the default model")
+        }
+        let name = try LocalModelQuery("  Kokoro 82M  ")
+        try expect(name == .search("Kokoro 82M"), "A model name was not preserved for search")
+        for entry in ["https://example.com/\(repo)", "https://huggingface.co/datasets/\(repo)"] {
+            try expect((try? LocalModelQuery(entry)) == nil, "A non-model URL was accepted")
+        }
+        print("PASS MLX model lookup routes names, IDs and model links without accepting other sites")
+    }
+
+    static func checkVoiceLanguages() throws {
+        let mlxVoice = LocalSpeechVoice(id: "serena", language: "chinese")
+        let japanese = LocalSpeechVoice(id: "qwen_custom_voice:Ono_Anna", language: "ja", serviceName: "Ono Anna")
+        let unlabeled = LocalSpeechVoice(id: "vivian", language: nil)
+        let unknown = LocalSpeechVoice(id: "Unknown", language: "und")
+        let qwen = LocalSpeechModel(id: "qwen-test", kind: "qwen_custom_voice", bytes: 0,
+                                    voices: [mlxVoice, japanese, unlabeled, unknown])
+
+        try expect(qwen.voiceLabel(mlxVoice, in: .english) == "Serena (Recommended for Chinese)" &&
+                   qwen.voiceLabel(japanese, in: .english) == "Ono Anna (Recommended for Japanese)",
+                   "Recommended voice languages were not read from both catalog formats")
+        try expect(qwen.voiceLabel(unlabeled, in: .english) == "Vivian" &&
+                   qwen.voiceLabel(unknown, in: .english) == "Unknown" &&
+                   VoiceLanguage("root", modelKind: "kokoro") == nil &&
+                   VoiceLanguage("a", modelKind: "qwen_custom_voice") == nil,
+                   "A voice acquired a language label without declared metadata")
+        try expect(qwen.voiceLanguages.languages.map(\.identifier) == ["zh", "ja"] &&
+                   qwen.previewText(for: japanese).hasPrefix("こんにちは"),
+                   "The known languages or the Japanese preview were lost")
+
+        let french = LocalSpeechVoice(id: "ff_siwis", language: "f", serviceName: "Siwis")
+        let alphaJA = LocalSpeechVoice(id: "kokoro:jf_alpha", language: "ja", serviceName: "Alpha")
+        let alphaHI = LocalSpeechVoice(id: "kokoro:hf_alpha", language: "hi", serviceName: "Alpha")
+        let kokoro = LocalSpeechModel(id: "kokoro-test", kind: "kokoro", bytes: 0, voices: [french, alphaJA, alphaHI])
+        try expect(kokoro.voiceLabel(french, in: .english) == "Siwis (French)" &&
+                   kokoro.voiceLabel(alphaJA, in: .english) == "Alpha (Japanese)" &&
+                   kokoro.voiceLabel(alphaHI, in: .english) == "Alpha (Hindi)" &&
+                   kokoro.previewText(for: french).hasPrefix("Bonjour") &&
+                   kokoro.previewText(for: alphaHI).hasPrefix("नमस्ते"),
+                   "Voice names or samples did not distinguish Kokoro's languages")
+
+        let checked = try JSONDecoder().decode(LocalModelLibrary.Inspection.self, from: Data("""
+            {"id":"example/model","bytes":2048,"voiceLanguages":{"kind":"kokoro","codes":["a","en-US","j","auto"]}}
+            """.utf8))
+        try expect(checked.voiceLanguages?.languages.map(\.identifier) == ["en-US", "ja"],
+                   "Download inspection did not deduplicate verified language codes")
+        print("PASS known voice languages, matching preview text and download language summaries")
+    }
+
+    static func checkLimits() async throws {
+        var bytes = AsyncStream<UInt8>.makeStream()
+        bytes.continuation.yield(65)
+        bytes.continuation.finish()
+        let one = try await LocalInput.read(bytes.stream, limit: 1)
+        try expect(one == Data([65]), "A reply at the limit was refused")
+        bytes = AsyncStream<UInt8>.makeStream()
+        for v: UInt8 in [65,66] { bytes.continuation.yield(v) }
+        bytes.continuation.finish()
+        do {
+            _ = try await LocalInput.read(bytes.stream, limit: 1)
+            throw ReadError("An oversized reply was accepted")
+        } catch LocalSpeechError.invalidResponse {}
+        var line = LocalInput.Line(limit: 1)
+        _ = try line.append(65)
+        do {
+            _ = try line.append(66)
+            throw ReadError("An unterminated progress line exceeded its limit")
+        } catch LocalSpeechError.invalidResponse {}
+        try expect(WordHighlightOrigin.valid(location: 2, length: 2)
+            && !WordHighlightOrigin.valid(location: Int.max, length: 1)
+            && !WordHighlightOrigin.valid(location: -1, length: 1)
+            && !WordHighlightOrigin.valid(location: 0, length: -1), "Unsafe AX range")
+        print("PASS bounded reply, progress line and accessibility offsets")
+
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let held = try Recording(root: root)
+        let abandoned = root.appendingPathComponent("ReadText-\(UUID())")
+        try files.createDirectory(at: abandoned, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let saved = root.appendingPathComponent("saved.mp3")
+        try Data([7]).write(to: saved)
+        try Data().write(to: abandoned.appendingPathComponent(".inuse"))
+        try Data().write(to: abandoned.appendingPathComponent("speech.pcm"))
+        let link = root.appendingPathComponent("ReadText-\(UUID())")
+        try files.createSymbolicLink(at: link, withDestinationURL: root)
+        let unfamiliar = root.appendingPathComponent("ReadText-\(UUID())")
+        try files.createDirectory(at: unfamiliar, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        for item in [".inuse", "speech.pcm", "other"] {
+            try Data().write(to: unfamiliar.appendingPathComponent(item))
+        }
+        Recording.reclaim(in: root)
+        try expect(files.fileExists(atPath: unfamiliar.appendingPathComponent("speech.pcm").path),
+                   "Files in an unrecognized cache layout were removed")
+        try expect(files.fileExists(atPath: held.url.path) && files.fileExists(atPath: saved.path)
+            && !files.fileExists(atPath: abandoned.path) && files.fileExists(atPath: link.path),
+            "Reclaiming an interrupted recording affected other files or an active recording")
+        try expect(Recording.canWrite(1, available: Recording.reserve + 1)
+            && !Recording.canWrite(2, available: Recording.reserve + 1), "Low disk space was ignored")
+        print("PASS interrupted cache reclamation, held recording and disk reserve")
+    }
+
+    static func wave(rate: UInt32, channels: UInt16, pcm: Data) -> Data {
+        var data = Data("RIFF".utf8)
+        func appendInteger<T: FixedWidthInteger>(_ integer: T) {
+            var value = integer.littleEndian
+            withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
+        }
+        appendInteger(UInt32(36 + pcm.count))
+        data.append(Data("WAVEfmt ".utf8))
+        appendInteger(UInt32(16))
+        appendInteger(UInt16(1))
+        appendInteger(channels)
+        appendInteger(rate)
+        appendInteger(rate * UInt32(channels) * 2)
+        appendInteger(channels * 2)
+        appendInteger(UInt16(16))
+        data.append(Data("data".utf8))
+        appendInteger(UInt32(pcm.count))
+        data.append(pcm)
+        return data
+    }
+
+    static func checkLocalWave() throws {
+        let mono = Data([0x04, 0x08, 0x04, 0x08])
+        let decoded = try LocalWave.pcm(wave(rate: 24_000, channels: 1, pcm: mono))
+        try expect(decoded == mono, "The existing 24 kHz local audio changed")
+        do {
+            _ = try LocalWave.pcm(wave(rate: 24_000, channels: 1, pcm: mono), remaining: 3)
+            throw ReadError("A cumulative PCM overrun was accepted")
+        } catch LocalSpeechError.invalidAudio {}
+        let stereo = Data(repeating: 0x10, count: 48_000 * 4 / 10)
+        let converted = try LocalWave.pcm(wave(rate: 48_000, channels: 2, pcm: stereo))
+        try expect(abs(converted.count - 4_800) <= 4 && converted.contains { $0 != 0 },
+                   "48 kHz stereo audio did not reach the playback format")
+        print("PASS local audio preserves native PCM and converts other sample rates")
+    }
+
+    @MainActor
+    static func checkWordHighlights() throws {
+        let prefix = "📖 Frontier"
+        let original = prefix + "earlier controls2. 2 stays."
+        let boundary = Selection.LinkSpaceEvidence(prefix: prefix, suffix: "earlier controls2. 2 stays.",
+                                                   nextValue: " earlier controls")
+        let selection = Selection.correctedPassage(from: original, linkSpaces: [boundary],
+                                                    markedFootnotes: [NSRange(location: "📖 Frontierearlier controls".utf16.count, length: 1)])
+        try expect(selection.text == "📖 Frontier earlier controls. 2 stays.", "Highlighter altered the spoken text")
+        let originalString = original as NSString
+        let spokenString = selection.text as NSString
+        for word in ["Frontier", "earlier", "controls", "2 stays"] {
+            let range = selection.originalRange(for: spokenString.range(of: word))
+            try expect(range.map { originalString.substring(with: $0) } == word,
+                       "Highlighter mapping drifted at a text correction")
+        }
+        try expect(selection.originalRange(for: spokenString.range(of: "Frontier earlier")) == nil,
+                   "A span that includes an inserted character was treated as contiguous original text")
+
+        func run(_ word: String, _ start: Double, _ duration: Double) -> SpeechWordRun {
+            SpeechWordRun(text: word, start: start, end: start + duration)
+        }
+        let en = WordMatcher(text: "Frontier earlier controls.", locale: Locale(identifier: "en-US"))
+        let marks = en.match([run("Frontier", 0.1, 0.4), run("earlier", 0.5, 0.3),
+                              run("two", 0.8, 0.1), run("controls.", 0.9, 0.4)])
+        try expect(marks.count == 3 && marks.last?.range == NSRange(location: 17, length: 8),
+                   "An unverified spoken word displaced the original words")
+        try expect(marks.word(at: 0.7)?.range == NSRange(location: 9, length: 7) && marks.word(at: 0.8) == nil,
+                   "Seeking landed at an adjacent word or an unconfirmed gap")
+        try expect(marks.word(at: 0.11) == marks.first, "Replay did not use the first word on the same timeline")
+        try expect(marks.word(at: 0.85, holdingPrevious: true) == marks[1],
+                   "Pausing in a gap lost the last aligned word")
+        try expect(marks.word(at: 0.08, holdingPrevious: true) == nil,
+                   "A seek before the first word reused a highlight from later in the recording")
+
+        let zh = WordMatcher(text: "河岸散步。", locale: Locale(identifier: "zh-CN"))
+        let chars = [run("河", 0, 0.15), run("岸", 0.15, 0.18), run("散", 0.34, 0.13), run("步", 0.47, 0.15)]
+        let words = zh.match(chars)
+        let grouped = zh.match([run("河岸散步", 0.2, 0.8)])
+        try expect(grouped.map(\.range) == [NSRange(location: 0, length: 2), NSRange(location: 2, length: 2)] &&
+                   grouped.first?.start == 0.2 && grouped.last?.end == 1,
+                   "One confirmed phrase lost both original words")
+        try expect(zh.match([run("河岸散步", 0, 2)], final: false).isEmpty,
+                   "A volatile full-phrase timestamp displaced individual words")
+        let follow = WordFollow(text: "河岸散步。", offset: 10, start: 2)
+        let river = TimedWord(range: NSRange(location: 10, length: 2), start: 2.2, end: 2.6)
+        let walk = TimedWord(range: NSRange(location: 12, length: 2), start: 2.9, end: 3.25)
+        follow.append(Data(count: 48000))
+        try expect(follow.bridge(at: 2.1, words: [], opening: nil) == nil &&
+                   follow.bridge(at: 2.95, words: [river], opening: nil) == nil,
+                   "Leading silence or a long quiet gap triggered a prediction")
+        follow.append(Array(repeating: Int16(2000), count: 48000).withUnsafeBytes { Data($0) })
+        try expect(follow.bridge(at: 3.1, words: [river], opening: nil)?.range == walk.range &&
+                   follow.bridge(at: 4.2, words: [river], opening: nil) == nil,
+                   "Missing timing must bridge voiced audio only for a bounded interval")
+        try expect(follow.bridge(at: 3.4, words: [walk], opening: nil) == nil,
+                   "Followed past the last word")
+        let pause = WordFollow(text: "河岸散步。", offset: 10, start: 2)
+        pause.append(Array(repeating: Int16(2000), count: 16800).withUnsafeBytes { Data($0) })
+        pause.append(Data(count: 28800))
+        try expect(pause.bridge(at: 2.68, words: [river], opening: nil)?.range == walk.range &&
+                   pause.bridge(at: 3.0, words: [river], opening: nil)?.range == walk.range &&
+                   pause.bridge(at: 3.25, words: [river], opening: nil) == nil,
+                   "A short break flashed the same word or left it visible through a long pause")
+        _ = pause.display(at: 2.3, words: [river], opening: nil, keepingOpening: false)
+        try expect(pause.display(at: 2.4, words: [], opening: nil, keepingOpening: false) == river,
+                   "A provisional withdrawal removed the active word")
+        pause.reset()
+        try expect(pause.display(at: 2.4, words: [], opening: nil, keepingOpening: false) == nil,
+                   "Seek retained a withdrawn word")
+        try expect(words.first?.range == NSRange(location: 0, length: 2) && abs((words.first?.end ?? 0) - 0.33) < 0.001,
+                   "Mandarin characters did not combine into a word at their actual times")
+        try expect(zh.match(Array(chars.dropFirst())).first?.range.location == 2,
+                   "The unverified half of a Mandarin word was highlighted")
+        print("PASS word timing follows original Unicode ranges, confirmed footnotes and Brave link spacing")
+    }
+
+    static func checkMixedRanges() throws {
+        let text = "今天早上，我们读到 Frontier earlier，然后看见一只白鹭。"
+        let matcher = WordMatcher(text: text, locale: Locale(identifier:"zh-CN"))
+        let tokens = ["今","天","早","上","我","们","读","到","Friendterarliar","然","后","看","见","一","只","白","鹿"]
+        let runs = tokens.enumerated().map { i, token in SpeechWordRun(text: token, start: Double(i), end: Double(i+1)) }
+        let result = matcher.match(runs)
+        func mark(_ word: String, _ start: Double, _ end: Double) -> TimedWord {
+            TimedWord(range: (text as NSString).range(of: word), start: start, end: end)
+        }
+        try expect(result.contains(mark("早上",2,4)) && result.contains(mark("白鹭",15,17)),
+                   "Chinese ranges disappeared beside Latin text or a final homophone")
+        try expect(!result.contains { $0.range.location == 10 }, "A single uncertain run supplied two English times")
+        var wrong = runs
+        wrong[16] = SpeechWordRun(text: "路口", start: 16, end: 17)
+        try expect(!matcher.match(wrong).contains(mark("白鹭",15,17)), "An unmatched ending acquired an invented time")
+        try expect(!matcher.match(Array(runs.dropLast())).contains(mark("白鹭",15,17)),
+                   "An incomplete word received the missing final syllable")
+        let english = WordMatcher(text: text, locale: Locale(identifier: "en-US"))
+        let ambiguous = ["friend", "here", "earlier"].enumerated().map {
+            SpeechWordRun(text: $0.element, start: Double($0.offset), end: Double($0.offset + 1))
+        }
+        try expect(english.match(ambiguous) == [mark("earlier", 2, 3)],
+                   "An unsupported English guess displaced the exact neighbouring word")
+        let duplicate = WordMatcher(text: "读到 Frontier 和 Frontier", locale: Locale(identifier: "en-US"))
+        try expect(duplicate.match([SpeechWordRun(text: "Frontier", start: 1, end: 2)]).isEmpty,
+                   "An ambiguous English word was assigned to the wrong occurrence")
+        print("PASS original mixed-script words, anchored ending and unconfirmed syllables")
+    }
+
+    static func checkMandarinHomophoneHighlights() throws {
+        let source = "蓝色的邮车经过白鹭身旁。" as NSString
+        let matcher = WordMatcher(text: source as String, locale: Locale(identifier: "zh-CN"))
+        let recognition = ["蓝色", "的", "油", "车", "经过", "白鹿", "身旁"]
+        let runs = recognition.enumerated().map { index, text in
+            SpeechWordRun(text: text, start: Double(index) / 10, end: Double(index + 1) / 10)
+        }
+        let corrected = matcher.match(runs)
+        let postalVan = source.range(of: "邮车")
+        let egret = source.range(of: "白鹭")
+        try expect(corrected.word(at: 0.21) == TimedWord(range: postalVan, start: 0.2, end: 0.4),
+                   "The original 邮车 did not receive the timing of 油 and 车")
+        try expect(corrected.word(at: 0.51) == TimedWord(range: egret, start: 0.5, end: 0.6),
+                   "The original 白鹭 did not receive the timing of a whole-word 白鹿 result")
+
+        var wrongTone = runs
+        wrongTone[2] = SpeechWordRun(text: "又", start: 0.2, end: 0.3)
+        try expect(matcher.match(wrongTone).word(at: 0.21) == nil,
+                   "A different Mandarin tone was treated as a homophone")
+        var missing = runs
+        missing.remove(at: 2)
+        try expect(matcher.match(missing).word(at: 0.21) == nil,
+                   "A missing sound was assigned an invented word timing")
+        var overlapping = runs
+        overlapping[2] = SpeechWordRun(text: "油", start: 0.19, end: 0.3)
+        try expect(!matcher.match(overlapping).contains { $0.range == postalVan },
+                   "An overlapping recognition was used to fill the gap between exact matches")
+
+        let boundary = WordMatcher(text: "蓝色的。邮车经过", locale: Locale(identifier: "zh-CN"))
+        try expect(boundary.match(Array(runs.prefix(5))).word(at: 0.21) == nil,
+                   "A homophone was inferred across a sentence boundary")
+        let leading = WordMatcher(text: "邮车经过", locale: Locale(identifier: "zh-CN"))
+        try expect(leading.match(Array(runs[2...4])).word(at: 0.21) == nil,
+                   "A homophone was inferred with no preceding exact match")
+        // A short, finalized excerpt may end at a word inside the selection.
+        let excerpt = Array(runs.prefix(5)) + [SpeechWordRun(text: "白", start: 0.5, end: 0.65),
+                                              SpeechWordRun(text: "鹿", start: 0.65, end: 0.8)]
+        try expect(matcher.match(excerpt, excerpt: true).word(at: 0.55)?.range == egret &&
+                   matcher.match(excerpt, final: false, excerpt: true).word(at: 0.55) == nil &&
+                   matcher.match(excerpt).word(at: 0.55) == nil &&
+                   matcher.match(Array(excerpt.dropLast()), excerpt: true).word(at: 0.55) == nil &&
+                   matcher.match(Array(runs.prefix(6)), excerpt: true).word(at: 0.55) == nil,
+                   "Only an adjacent timed syllable completing an exact word prefix can close an excerpt")
+        for tail in [SpeechWordRun(text: "炉", start: 0.65, end: 0.8),
+                     SpeechWordRun(text: "鹿", start: 0.65, end: 0.65),
+                     SpeechWordRun(text: "鹿", start: 0.80, end: 0.95)] {
+            try expect(matcher.match(Array(excerpt.dropLast()) + [tail], excerpt: true).word(at: 0.55) == nil,
+                       "An ambiguous excerpt ending received a word time")
+        }
+        print("PASS Mandarin homophones keep original words and use only bracketed speech timings")
+    }
+
+    static func checkSpeechPauseTiming() throws {
+        func pcm(_ frameCount: Int, level: Int16 = 0) -> Data {
+            Array(repeating: level.littleEndian, count: frameCount).withUnsafeBytes { Data($0) }
+        }
+        var pauses = SpeechPauses()
+        try expect(pauses.append(pcm(12_000)) == nil, "Leading silence created a speech boundary")
+        try expect(pauses.append(pcm(4_800, level: 2_000)) == nil, "Speech alone created a pause")
+        try expect(abs(pauses.leadingSilence - 0.5) < 0.001 && pauses.reachedSpeech,
+                   "The playback budget did not account for the actual leading silence")
+        try expect(pauses.append(pcm(7_200)) == nil, "A brief break created a boundary")
+        let boundary = pauses.append(pcm(1_440))
+        try expect(boundary == CMTime(value: 19_200, timescale: 24_000),
+                   "A sustained pause did not place its boundary inside measured silence across PCM packets")
+        try expect(pauses.append(pcm(12_000)) == nil, "One pause was emitted twice")
+        print("PASS word timing finalizes inside sustained silence without counting initial silence")
+    }
+
+    @MainActor
+    static func checkBraveTextLayout() async throws {
+        let layout = BraveTextLayout()
+        var states: [pid_t: Bool] = [1: false, 2: true]
+        var writes: [pid_t] = []
+        var allowed = true
+        @discardableResult
+        func switchWindow(_ pid: pid_t?) -> Task<Void, Never>? {
+            return layout.update(pid: pid, canRequest: { _ in allowed }, read: { states[$0] }, write: { id, value in
+                states[id] = value
+                writes.append(id)
+            })
+        }
+        switchWindow(1)
+        // Switching to Finder must not restart Chromium's two-second layout delay.
+        layout.follow(nil)
+        switchWindow(nil)
+        try expect(states[1] == false && writes == [1, 1],
+                   "An unrelated activation lost ownership before shutdown")
+        writes.removeAll()
+        switchWindow(1)
+        switchWindow(1)
+        try expect(states[1] == true && writes == [1], "Brave layout was not requested once")
+        states[1] = false
+        switchWindow(1)
+        try expect(states[1] == true && writes == [1, 1], "Brave reset layout while still in front")
+        switchWindow(2)
+        switchWindow(3)
+        switchWindow(nil)
+        try expect(states == [1: false, 2: true] && writes == [1, 1, 1], "Changed another client's layout preference")
+        print("PASS Brave text layout restores only the state requested by this reader")
+        let pending = switchWindow(3)
+        layout.follow(nil)
+        states[3] = false
+        await pending?.value
+        try expect(states[3] == true, "Transient failure at activation left Brave layout unavailable")
+        let revoked = switchWindow(4)
+        states[4] = false
+        allowed = false
+        await revoked?.value
+        try expect(states[4] == false, "A deferred layout request ignored permission loss")
+        allowed = true
+        let cancelled = switchWindow(5)
+        states[5] = false
+        switchWindow(nil)
+        await cancelled?.value
+        try expect(states[3] == false && states[5] == false && cancelled?.isCancelled == true,
+                   "Delayed activation survived shutdown")
+        print("PASS Brave layout preparation survives unrelated activations and cancels at shutdown")
+    }
+
+    @MainActor
+    static func checkReflowedWordRanges() throws {
+        let prefix = "📖 Frontier"
+        let suffix = "earlier controls2. 2 stays."
+        let joined = prefix + suffix
+        let spaced = prefix + " " + suffix
+        let evidence = Selection.LinkSpaceEvidence(prefix: prefix, suffix: suffix, nextValue: " " + suffix)
+        for (original, reflowed) in [(joined, spaced), (spaced, joined)] {
+            let raw = original as NSString
+            let footnote = NSRange(location: NSMaxRange(raw.range(of: "controls")), length: 1)
+            let passage = Selection.correctedPassage(from: original, linkSpaces: [evidence], markedFootnotes: [footnote])
+            let layout = passage.layoutPassage(for: reflowed)
+            let spoken = passage.text as NSString
+            let visible = reflowed as NSString
+            for word in ["Frontier", "earlier", "controls", "2 stays"] {
+                let range = passage.originalRange(for: spoken.range(of: word)).flatMap { layout?.originalRange(for: $0) }
+                try expect(range.map { visible.substring(with: $0) } == word,
+                           "A verified link space shifted the highlight after reflow")
+            }
+            try expect(passage.layoutPassage(for: reflowed.replacingOccurrences(of: "2 stays", with: "2stays")) == nil,
+                       "Reflow accepted an unrelated spacing change")
+            try expect(passage.layoutPassage(for: reflowed.replacingOccurrences(of: "controls2", with: "controls3")) == nil,
+                       "Reflow accepted a changed digit")
+        }
+        let noEvidence = Selection.correctedPassage(from: joined)
+        try expect(noEvidence.layoutPassage(for: spaced) == nil, "Reflow accepted an unverified link space")
+        print("PASS Brave reflow realigns word ranges only at confirmed link spaces")
+    }
+
+    static func checkWrappedWordBounds() throws {
+        let text = "📖Cafe\u{301}"
+        let word = NSRange(location: 2, length: 5)
+        let glyphs: [NSRange: CGRect] = [
+            NSRange(location: 2, length: 1): CGRect(x: 120, y: 20, width: 8, height: 18),
+            NSRange(location: 3, length: 1): CGRect(x: 128, y: 20, width: 7, height: 18),
+            NSRange(location: 4, length: 1): CGRect(x: 12, y: 44, width: 5, height: 18),
+            NSRange(location: 5, length: 2): CGRect(x: 17, y: 44, width: 7, height: 18)
+        ]
+        let fragments = WordWashGeometry.fragments(in: text as NSString, word: word) { glyphs[$0] }
+        try expect(fragments == [CGRect(x: 120, y: 20, width: 15, height: 18),
+                                 CGRect(x: 12, y: 44, width: 12, height: 18)],
+                   "A wrapped word lost the first glyph or painted the space between lines")
+        let missingFirst = WordWashGeometry.fragments(in: text as NSString, word: word) {
+            $0.location == word.location ? nil : glyphs[$0]
+        }
+        try expect(missingFirst.isEmpty, "An unverified first glyph was skipped while painting the rest of the word")
+        print("PASS wrapped word highlights preserve complete Unicode glyphs on each visual line")
+    }
+
+    @MainActor
+    static func checkSentenceHighlights() throws {
+        let suite = "local.readtext.highlight-check.\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw ReadError("Could not create test preferences") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try expect(HighlightMode.saved(in: defaults) == .word, "Existing installations should default to word highlights")
+        HighlightMode.sentence.save(in: defaults)
+        try expect(HighlightMode.saved(in: defaults) == .sentence, "Sentence highlight preference was not saved")
+
+        let english = "Dr. Lee paid 3.5 dollars. Our advice is no exception.Second, the rule applies. Given the situation, states may act."
+        let nsEnglish = english as NSString
+        let paragraphBreak = nsEnglish.range(of: "Second").location
+        let sentences = SentenceRanges(text: english, paragraphEnds: [paragraphBreak])
+        let expected = ["Dr. Lee paid 3.5 dollars.", "Our advice is no exception.",
+                        "Second, the rule applies.", "Given the situation, states may act."]
+        try expect(sentences.ranges.map { nsEnglish.substring(with: $0) } == expected,
+                   "Sentence ranges merged a confirmed paragraph boundary or split a decimal or abbreviation")
+
+        let chinese = "我们沿着河岸散步。今天会下雨吗？最后一句也能跟读！"
+        let nsChinese = chinese as NSString
+        try expect(SentenceRanges(text: chinese).ranges.map { nsChinese.substring(with: $0) }
+                   == ["我们沿着河岸散步。", "今天会下雨吗？", "最后一句也能跟读！"], "Mandarin sentences were not separated")
+
+        let line = "The river looks calm. Birds return."
+        let nsLine = line as NSString
+        let timeline = SentenceRanges(text: line)
+        let continuation = nsLine.range(of: "looks").location
+        let next = nsLine.range(of: "Birds").location
+        let segments = [(time: 0.0, offset: 0), (time: 2.1, offset: continuation), (time: 4.4, offset: next)]
+        func timed(_ word: String, from start: Double, through end: Double) -> TimedWord {
+            TimedWord(range: nsLine.range(of: word), start: start, end: end)
+        }
+        let words = [
+            0: [timed("The", from: 0.2, through: 0.4), timed("river", from: 1.3, through: 1.9)],
+            continuation: [timed("looks", from: 2.35, through: 2.7), timed("calm", from: 3.1, through: 3.65)],
+            next: [timed("Birds", from: 4.6, through: 4.95), timed("return", from: 5.0, through: 5.4)]
+        ]
+        func at(_ time: Double) -> NSRange? { timeline.sentence(at: time, segments: segments, words: words) }
+        try expect(at(0.1) == nil && at(0.2) == timeline.ranges[0], "Replay highlighted before speech began")
+        try expect([0.9, 2.2, 3.2, 4.5].allSatisfy { at($0) == timeline.ranges[0] },
+                   "An intra-sentence gap or an audio segment boundary cleared the current sentence")
+        try expect(at(4.6) == timeline.ranges[1] && at(5.31) == timeline.ranges[1] && at(1.5) == timeline.ranges[0],
+                   "Sentence switching or seeking did not follow the cached audio times")
+
+        let waitingForNext = words.filter { $0.key != next }
+        let first = at(4.39)
+        let held = timeline.sentence(at: 4.43, segments: segments, words: waitingForNext, keeping: first)
+        try expect(held == timeline.ranges[0],
+                   "The sentence disappeared while the next audio segment was waiting for word timings")
+        try expect(timeline.sentence(at: 4.59, segments: segments, words: words, keeping: held) == first,
+                   "The next sentence replaced the current one before speech began")
+        let last = timeline.sentence(at: 4.6, segments: segments, words: words, keeping: held)
+        try expect(last == timeline.ranges[1] &&
+                   timeline.sentence(at: 5.6, segments: segments, words: words, keeping: last) == last,
+                   "The last sentence did not stay highlighted past its last recognized word")
+
+        let oneSegment = [segments[0]]
+        let complete = [0: segments.flatMap { words[$0.offset, default: []] }]
+        let confirmed = timeline.sentence(at: 4.6, segments: oneSegment, words: complete)
+        let revised = [0: words[0, default: []]]
+        try expect(confirmed == timeline.ranges[1] &&
+                   timeline.sentence(at: 5.1, segments: oneSegment, words: revised, keeping: confirmed) == confirmed &&
+                   timeline.sentence(at: 5.2, segments: oneSegment, words: [:], keeping: confirmed) == confirmed,
+                   "A revised provisional transcript cleared the sentence or moved the highlight backward")
+
+        let raw = "Frontierearlier controls2. Next."
+        let gap = Selection.LinkSpaceEvidence(prefix: "Frontier", suffix: "earlier controls2. Next.",
+                                              nextValue: " earlier controls")
+        let footnote = (raw as NSString).range(of: "2")
+        let passage = Selection.correctedPassage(from: raw, linkSpaces: [gap], markedFootnotes: [footnote])
+        let spoken = (passage.text as NSString).range(of: "Frontier earlier controls.")
+        let mapped = passage.originalSpan(for: spoken)
+        try expect(mapped.map { (raw as NSString).substring(with: $0) } == "Frontierearlier controls2.",
+                   "Highlighting a sentence that crosses a confirmed text edit lost its span")
+        let reflowed = "Frontier earlier controls2. Next."
+        let layout = passage.layoutPassage(for: reflowed)
+        let display = mapped.flatMap { layout?.originalSpan(for: $0) }
+        try expect(display.map { (reflowed as NSString).substring(with: $0) } == "Frontier earlier controls2.",
+                   "The sentence range did not follow Brave's revised link spacing")
+        print("PASS sentence boundaries, cached audio times, link corrections and saved highlight mode")
+    }
+
+    static func checkSentenceWashBounds() throws {
+        let text = "AB CD\nEFGH.\n末行。" as NSString
+        let span = NSRange(location: 0, length: text.length)
+        let glyphs: [Int: CGRect] = [
+            0: CGRect(x: 60, y: 10, width: 10, height: 18), 1: CGRect(x: 70, y: 10, width: 10, height: 18),
+            3: CGRect(x: 90, y: 10, width: 10, height: 18), 4: CGRect(x: 100, y: 10, width: 10, height: 18),
+            6: CGRect(x: 20, y: 38, width: 10, height: 18), 7: CGRect(x: 30, y: 38, width: 10, height: 18),
+            8: CGRect(x: 40, y: 38, width: 10, height: 18), 9: CGRect(x: 50, y: 38, width: 10, height: 18),
+            10: CGRect(x: 60, y: 38, width: 8, height: 18),
+            12: CGRect(x: 20, y: 65, width: 18, height: 18), 13: CGRect(x: 38, y: 65, width: 18, height: 18),
+            14: CGRect(x: 56, y: 65, width: 18, height: 18)
+        ]
+        let expected = [CGRect(x: 60, y: 10, width: 50, height: 18),
+                        CGRect(x: 20, y: 38, width: 48, height: 18),
+                        CGRect(x: 20, y: 65, width: 54, height: 18)]
+        let visible = WordWashGeometry.sentenceFragments(in: text, sentence: span) { glyphs[$0.location] }
+        try expect(visible == expected, "Sentence wash included the space between visual lines")
+        let clipped = WordWashGeometry.sentenceFragments(in: text, sentence: span) {
+            $0.location < 6 ? nil : glyphs[$0.location]
+        }
+        try expect(clipped == Array(expected.dropFirst()), "An invisible line hid the visible part of the sentence")
+        print("PASS sentence wash separates visual lines and retains visible fragments")
+    }
+
+    static func checkAppLanguage() throws {
+        let suite = "local.readtext.language-check.\(UUID())"
+        guard let preferences = UserDefaults(suiteName: suite) else {
+            throw ReadError("Could not create test preferences")
+        }
+        defer { preferences.removePersistentDomain(forName: suite) }
+        try expect(AppLanguage.saved(in: preferences) == .english, "A fresh install did not default to English")
+        AppLanguage.simplifiedChinese.save(in: preferences)
+        try expect(AppLanguage.saved(in: preferences) == .simplifiedChinese, "Language choice was not saved")
+        AppLanguage.english.save(in: preferences)
+        try expect(AppLanguage.saved(in: preferences) == .english, "Switching back to English was not saved")
+
+        let resources = URL(fileURLWithPath: "Resources", isDirectory: true)
+        let source = "Brave Browser"
+        let message = LocalizedStringResource("Source: \(source)", bundle: .atURL(resources))
+        let feedback = LocalizedStringResource(describing: ReadError(message))
+        try expect(AppLanguage.english.text(feedback) == "Source: Brave Browser", "English feedback changed the source name")
+        try expect(AppLanguage.simplifiedChinese.text(feedback) == "来源：Brave Browser", "Existing feedback did not localize")
+        try expect(AppLanguage.english.text(feedback) == "Source: Brave Browser", "Existing feedback did not switch back")
+        let title = LocalizedStringResource("Read Text Settings", bundle: .atURL(resources))
+        try expect(AppLanguage.english.text(title) == "Read Text Settings", "English settings title missing")
+        try expect(AppLanguage.simplifiedChinese.text(title) == "Read Text 设置", "Chinese settings title missing")
+        let request = LocalizedStringResource("Request Permission", bundle: .atURL(resources))
+        try expect(AppLanguage.simplifiedChinese.text(request) == "请求授权", "Missing Accessibility action")
+        let path = "/Applications/Read Text.app"
+        let help = LocalizedStringResource("Check that Accessibility is enabled for this copy: \(path). If missing, click + to add it. If already on, quit and reopen this copy.", bundle: .atURL(resources))
+        let localized = AppLanguage.simplifiedChinese.text(help)
+        try expect(localized.contains(path) && localized.contains("辅助功能"), "Missing app path in permission help")
+        print("PASS default English, saved language choices, localized settings and live feedback")
+    }
+
+    @MainActor
+    static func checkAccessibleFootnotes() throws {
+        let link = URL(string: "https://example.org/post#fn:2")
+        try expect(Selection.isFootnote("2", title: nil, description: "Footnote 2", url: link),
+                   "A matching accessibility footnote was not recognized")
+        try expect(!Selection.isFootnote("3", title: "Footnote 3", description: nil, url: link),
+                   "A different digit was mistaken for the footnote")
+        try expect(!Selection.isFootnote("2", title: "Section 2", description: nil, url: link),
+                   "An ordinary numbered link was mistaken for a footnote")
+        try expect(!Selection.isFootnote("2", title: "Footnote 2", description: nil, url: nil),
+                   "A footnote label without a matching link was accepted")
+        print("PASS accessibility footnotes require matching link and label evidence")
+    }
+
+    @MainActor
+    static func checkAlignedFootnotes() throws {
+        let document = URL(string: "https://example.org/post#section")!
+        let url = URL(string: "https://example.org/post#fn:2")!
+        let heading = "📝 Keep (1), (2), (3), v1.2.3 and 3.14. Read export controls"
+        let text = heading + "2. "
+        let footnote = Selection.FootnoteEvidence(prefix: heading, number: "2", suffix: ". ",
+                                                  title: nil, description: "Footnote 2", url: url)
+        try expect(Selection.correctedReadingText(from: text, in: document, footnotes: [footnote]) == heading + ". ",
+                   "The footnote inside the Brave selection was not removed exactly")
+
+        let wrongPosition = Selection.FootnoteEvidence(prefix: "", number: "2", suffix: ". ",
+                                                       title: "Footnote 2", description: nil, url: url)
+        let ordinaryLink = Selection.FootnoteEvidence(prefix: heading, number: "2", suffix: ". ",
+                                                       title: "Section 2", description: nil, url: url)
+        let otherPage = Selection.FootnoteEvidence(prefix: heading, number: "2", suffix: ". ",
+                                                    title: "Footnote 2", description: nil,
+                                                    url: URL(string: "https://example.org/elsewhere#fn:2")!)
+        for evidence in [[wrongPosition], [ordinaryLink], [otherPage], []] {
+            try expect(Selection.correctedReadingText(from: text, in: document, footnotes: evidence) == text,
+                       "Unconfirmed footnote evidence erased a selected number")
+        }
+        print("PASS aligned footnote removal preserves punctuation, whitespace and ordinary numbers")
+    }
+
+    @MainActor
+    static func checkAlignedLinkSpaces() throws {
+        let left = "We Must Pace the Frontier"
+        let selected = left + "earlier"
+        let boundary = Selection.LinkSpaceEvidence(prefix: left, suffix: "earlier", nextValue: " earlier this fall")
+        let separated = left + " earlier"
+        try expect(Selection.correctedReadingText(from: selected, linkSpaces: [boundary, boundary]) == separated,
+                   "The single space confirmed by the Brave selection was lost")
+        try expect(Selection.correctedReadingText(from: separated, linkSpaces: [boundary]) == separated,
+                   "An existing space was doubled")
+
+        let nextWithLeadingSpace = Selection.LinkSpaceEvidence(prefix: left, suffix: " earlier", nextValue: " earlier this fall")
+        try expect(Selection.correctedReadingText(from: selected, linkSpaces: [nextWithLeadingSpace]) == separated,
+                   "A space present in the accessible suffix could not be restored")
+
+        let joined = Selection.LinkSpaceEvidence(prefix: "data", suffix: "base", nextValue: "base")
+        let wrongNode = Selection.LinkSpaceEvidence(prefix: left, suffix: "earlier", nextValue: " elsewhere")
+        let wrongPosition = Selection.LinkSpaceEvidence(prefix: "Frontier", suffix: "earlier", nextValue: " earlier")
+        let unselectedLink = Selection.LinkSpaceEvidence(prefix: "", suffix: "earlier", nextValue: " earlier")
+        let unselectedRight = Selection.LinkSpaceEvidence(prefix: left, suffix: "", nextValue: " earlier")
+        for (original, evidence) in [("database", joined), (selected, wrongNode), (selected, wrongPosition),
+                                     ("earlier", unselectedLink), (left, unselectedRight)] {
+            try expect(Selection.correctedReadingText(from: original, linkSpaces: [evidence]) == original,
+                       "Unconfirmed evidence added a space or broke a joined word")
+        }
+
+        let document = URL(string: "https://example.org/post")!
+        let footnoteURL = URL(string: "https://example.org/post#fn:2")!
+        let prefix = "📝 " + left
+        let middle = "earlier mentioned (1), (2), (3) and export controls"
+        let original = prefix + middle + "2."
+        let space = Selection.LinkSpaceEvidence(prefix: prefix, suffix: middle + "2.", nextValue: " " + middle)
+        let footnote = Selection.FootnoteEvidence(prefix: prefix + middle, number: "2", suffix: ".",
+                                                  title: "Footnote 2", description: nil, url: footnoteURL)
+        let corrected = Selection.correctedReadingText(from: original, in: document, footnotes: [footnote], linkSpaces: [space])
+        try expect(ReadingText.segments(corrected).joined() == prefix + " " + middle + ".",
+                   "Space restoration or speech segmentation changed the confirmed footnote or ordinary numbers")
+        print("PASS exact Brave link spacing, joined words, partial selections and footnotes in speech input")
+    }
+
+    @MainActor
+    static func checkDirectSelection() throws {
+        try expect(Selection.verifiedPID(42, fallback: { nil }) == 42 &&
+                   Selection.verifiedPID(-1, fallback: { 71 }) == 71 &&
+                   Selection.verifiedPID(-1, fallback: { nil }) == nil &&
+                   Selection.verifiedPID(-1, fallback: { -1 }) == nil &&
+                   Selection.verifiedPID(0, fallback: { 71 }) == nil,
+                   "Selection must only use a positive process ID from a verified front window")
+        let samples = [
+            "报价是 3.14，版本号是 v1.2.3。",
+            "Option 2 and (3) export controls2.",
+            "e\u{301}2."
+        ]
+        for selection in samples {
+            try expect(try Selection.directText(selection).utf8.elementsEqual(selection.utf8),
+                       "The direct reading path changed the selected text")
+        }
+        let unavailable: [String?] = [nil, "  "]
+        for text in unavailable {
+            do {
+                _ = try Selection.directText(text)
+                throw ReadError("An empty or unavailable selection was accepted")
+            } catch is Selection.Unavailable {}
+        }
+        print("PASS readable selections go straight to reading and preserve ordinary numbers")
+    }
+
+    static func checkSegmentation() throws {
+        let text = String(repeating: "First paragraph. 日本語の段落です。中文段落。👩🏽‍💻\r\n\n", count: 120)
+        let parts = ReadingText.segments(text)
+        try expect(parts.count > 1 && parts.joined() == text, "Multilingual long text changed during splitting")
+        try expect(parts.allSatisfy { !$0.isEmpty && $0.count <= 420 }, "Segment exceeds limit")
+        let unbroken = String(repeating: "字", count: 2_400)
+        try expect(ReadingText.segments(unbroken).joined() == unbroken, "Unbroken text changed")
+        try expect(ReadingText.segments("").isEmpty, "Empty input produced a segment")
+        let numberFixtures = [
+            (String(repeating: "ordinary words ", count: 25) + "the price is 3.14 dollars " + String(repeating: "per order ", count: 15), 420, "3.14"),
+            ("zzzzv1.2.3 end", 7, "v1.2.3"),
+            ("abc3.14x", 5, "3.14")
+        ]
+        for (original, limit, token) in numberFixtures {
+            let segments = ReadingText.segments(original, limit: limit)
+            try expect(segments.contains { $0.contains(token) }, "The segment boundary split a number")
+            try expect(segments.joined() == original && segments.allSatisfy { $0.count <= limit },
+                       "Protecting a number changed the original text or exceeded the limit")
+        }
+        let oversizedNumber = "v" + String(repeating: "1.", count: 430) + "2"
+        try expect(ReadingText.segments(oversizedNumber).joined() == oversizedNumber,
+                   "A number longer than the limit was not split safely")
+        print("PASS multilingual segmentation and exact reconstruction")
+    }
+
+    static func checkResponses() throws {
+        var segment = SegmentResponse(token: "active")
+        _ = try segment.consume(["type": "response.created",
+                                 "response": ["metadata": ["segment": "active"], "id": "current"]])
+        let stale = try segment.consume(["type": "response.output_audio.delta", "response_id": "stale", "delta": "AAAA"])
+        guard case .ignore = stale else { throw ReadError("Stale audio was accepted") }
+        let pcm = Data([0, 0, 1, 0])
+        let active = try segment.consume(["type": "response.output_audio.delta", "response_id": "current",
+                                          "delta": pcm.base64EncodedString()])
+        guard case let .audio(bytes) = active, bytes == pcm else { throw ReadError("Valid audio was not decoded") }
+        var successful = segment
+        let done = try successful.consume(["type": "response.done", "response": ["id": "current", "status": "completed"]])
+        guard case .completed = done else { throw ReadError("Successful response missing") }
+        var rejected = false
+        do {
+            _ = try segment.consume(["type": "response.done", "response": ["id": "current", "status": "incomplete"]])
+        } catch { rejected = true }
+        try expect(rejected, "An incomplete response passed completion")
+        do {
+            _ = try segment.consume([
+                "type": "response.done",
+                "response": [
+                    "id": "current", "status": "failed",
+                    "status_details": ["error": ["code": "model_not_found"]]
+                ]
+            ])
+            throw ReadError("A failed response did not report its model error")
+        } catch SpeechConfigurationError.modelUnavailable {}
+        for code in ["rate_limit_exceeded", "insufficient_quota"] {
+            var reported: Error?
+            do {
+                _ = try segment.consume([
+                    "type": "response.done",
+                    "response": ["id": "current", "status": "failed", "status_details": ["error": ["code": code]]]
+                ])
+            } catch {
+                reported = error
+            }
+            try expect(reported != nil && (reported is RetryableSpeechError) == (code == "rate_limit_exceeded"),
+                       "Rate limit and exhausted quota used the wrong retry policy")
+        }
+        print("PASS audio decoding, isolation from stale events, incomplete response rejection")
+    }
+
+    @MainActor
+    static func checkPlayback() async throws {
+        let player = SpeechPlayer()
+        try player.togglePause()
+        try player.append(Data(repeating: 0, count: 96_002))
+        try expect(player.paused && player.hasAudio && !player.sealed, "Paused buffering did not retain audio")
+        try player.togglePause()
+        try await Task.sleep(for: .milliseconds(240))
+        let beforePause = player.elapsed
+        try expect(beforePause > 0, "Audio did not advance after resume")
+        try player.togglePause()
+        let pausedAt = player.elapsed
+        try expect(pausedAt >= beforePause && pausedAt - beforePause < 0.08,
+                   "Pausing lost the current playhead position")
+        try await Task.sleep(for: .milliseconds(160))
+        try expect(abs(player.elapsed - pausedAt) < 0.07, "Playback advanced while paused")
+        try player.seek(to: 1.0)
+        try expect(player.paused && abs(player.elapsed - 1.0) < 0.05, "Paused seek changed playback state or position")
+        try player.append(Data(repeating: 0, count: 47_998))
+        try expect(abs(player.availableDuration - 3) < 0.001, "Streaming did not extend seek range")
+        try player.togglePause()
+        try await Task.sleep(for: .milliseconds(200))
+        try expect(player.elapsed > 1.07, "Playback did not resume from the selected position")
+        try player.seek(to: 0.35)
+        try await Task.sleep(for: .milliseconds(150))
+        try expect(!player.paused && player.elapsed >= 0.35 && player.elapsed < 0.8, "Playing rewind did not advance from the selected position")
+        try player.seek(to: 10)
+        try expect(!player.sealed && abs(player.elapsed - 3) < 0.05, "Streaming seek exceeded available audio")
+        try expect(player.waitingForAudio, "Unsealed playback at the buffer end was not waiting for audio")
+        try player.append(Data(repeating: 0, count: 4_800))
+        try expect(!player.waitingForAudio, "Playback did not leave the waiting state when audio arrived")
+        try player.seal()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !player.atEnd, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try expect(player.atEnd && abs(player.elapsed - 3.1) < 0.001, "Final stream did not finish at total duration")
+        guard let recording = player.recording else { throw ReadError("Playback cache did not survive completion") }
+        let cached = try Data(contentsOf: recording.url)
+        try expect(cached.count == 148_800, "Seeking altered the original audio cache")
+        try player.seek(to: 0.5)
+        try expect(player.paused && !player.atEnd && abs(player.elapsed - 0.5) < 0.05, "Finished audio could not be cued for replay")
+        try player.togglePause()
+        try await Task.sleep(for: .milliseconds(150))
+        try expect(player.elapsed > 0.55, "Finished audio did not replay from the new position")
+        player.stop()
+        try expect(!player.paused && !player.hasAudio && !player.sealed && player.elapsed == 0, "Stop did not clear playback")
+        print("PASS streaming seek range, paused seek, live rewind, replay and unchanged audio cache")
+    }
+
+    static func checkExport() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ReadText-Test-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let recording = try Recording()
+        let samples = (0..<24_000).map { index in
+            Int16(sin(Double(index) * 2 * .pi * 440 / 24_000) * 800).littleEndian
+        }
+        try samples.withUnsafeBytes { try Data($0).write(to: recording.url) }
+        let destination = folder.appendingPathComponent("朗读测试.mp3")
+        let output = try recording.export(to: destination)
+        try expect(output == destination, "Export did not return the selected file")
+        let encoded = try Data(contentsOf: output)
+        do {
+            _ = try recording.export(to: destination)
+            throw ReadError("Export silently replaced an existing file")
+        } catch MP3ExportError.fileAlreadyExists {}
+        try expect(try Data(contentsOf: output) == encoded, "Existing file changed after a rejected export")
+
+        try Data("placeholder".utf8).write(to: output)
+        _ = try recording.export(to: destination, replacingExisting: true)
+        let decoder = Process()
+        decoder.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg")
+        decoder.arguments = ["-v", "error", "-xerror", "-i", output.path, "-f", "null", "-"]
+        try decoder.run()
+        decoder.waitUntilExit()
+        try expect(decoder.terminationStatus == 0, "Exported MP3 failed to decode")
+        let invalid = folder.appendingPathComponent("missing", isDirectory: true).appendingPathComponent("audio.mp3")
+        do {
+            _ = try recording.export(to: invalid)
+            throw ReadError("Invalid destination accepted")
+        } catch MP3ExportError.destinationUnavailable {}
+        do {
+            let empty = try Recording()
+            _ = try empty.export(to: folder.appendingPathComponent("empty.mp3"))
+            throw ReadError("An empty recording was exported")
+        } catch MP3ExportError.encodingFailed {}
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        try expect(files == [output.lastPathComponent], "Failed export left a file")
+        print("PASS MP3 encode/decode, chosen file path, confirmed replacement and failed export cleanup")
+    }
+
+    static func checkMP3EncoderProbe() throws {
+        guard case .encoderUnavailable = Recording.probeMP3Encoder(nil) else {
+            throw ReadError("Encoder probe did not report a missing FFmpeg")
+        }
+        guard case .encodingFailed = Recording.probeMP3Encoder(URL(fileURLWithPath: "/usr/bin/false")) else {
+            throw ReadError("Encoder probe treated an executable that cannot encode MP3 as available")
+        }
+        try expect(Recording.probeMP3Encoder(Recording.mp3Encoder()) == nil,
+                   "Encoder probe rejected a working MP3 encoder")
+        print("PASS settings can detect a missing, unusable, or working MP3 encoder")
+    }
+
+    @MainActor
+    static func checkOpenAI() async throws {
+        guard let key = ProcessInfo.processInfo.environment["OPENAI_API_KEY"], !key.isEmpty else {
+            throw ReadError("Set OPENAI_API_KEY in the local shell for the optional live check.")
+        }
+        let config = SpeechConfiguration(model: SpeechConfiguration.defaultModel, voice: SpeechConfiguration.defaultVoice)
+        let connection = RealtimeSpeech(key: key, configuration: config)
+        defer { connection.close() }
+        try await connection.start(voice: config.voice)
+        for sample in ["This is a short English sample.", "これは日本語のサンプルです。", "这是一段普通话试听。",
+                       "Tonight's menu is 讃岐うどん, also called 赞岐乌冬。"] {
+            var count = 0
+            try await connection.speak(sample) { count += $0.count }
+            try expect(count > 0, "Realtime returned no audio for a sample")
+        }
+        print("PASS OpenAI returned audio for four language samples; listening still required")
+    }
+}
