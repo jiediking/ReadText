@@ -6,9 +6,9 @@ Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Install on Mac
 
-**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
+**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.9/SHA256SUMS.txt)
 
-**[Download the DMG (v0.1.8)](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
+**[Download the DMG (v0.1.9)](https://github.com/jiediking/ReadText/releases/download/v0.1.9/Read-Text-0.1.9-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
 
 **Install or update in Terminal.** Run the same command again to upgrade. If you already have the current build, it skips the DMG download. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
 
@@ -21,7 +21,9 @@ Open **Read Text** from **Applications**. This build has not been notarized by A
 <details>
 <summary><strong>Upgrading and uninstalling</strong></summary>
 
-In builds from the current source, choose **Check for Updates…** from the waveform menu to check GitHub for a newer stable app version. The v0.1.8 DMG predates this feature. Installer-only changes don’t count. If an update is available, choose **View Release** to open the official GitHub release page. The app never checks in the background or installs updates automatically.
+**Upgrading from v0.1.8?** Use the DMG or Terminal command above. The update menu is available starting with v0.1.9.
+
+Choose **Check for Updates…** from the waveform menu to check GitHub for a newer stable version. If one is available, choose **View Release** to open the official release page. Installer-only changes don’t trigger an update notice. The app never checks in the background or installs updates automatically.
 
 An upgrade closes and reopens the installed app if it was running. Save unfinished audio first. The installer manages only the system Applications folder and the older `~/Applications` location. Quit other copies first.
 

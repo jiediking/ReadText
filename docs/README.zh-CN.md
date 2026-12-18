@@ -6,9 +6,9 @@
 
 ## 在 Mac 上安装
 
-**Apple 芯片 · macOS 27 或更高版本** · [发行说明](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 校验文件](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
+**Apple 芯片 · macOS 27 或更高版本** · [发行说明](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · [SHA-256 校验文件](https://github.com/jiediking/ReadText/releases/download/v0.1.9/SHA256SUMS.txt)
 
-**[下载 DMG（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
+**[下载 DMG（v0.1.9）](https://github.com/jiediking/ReadText/releases/download/v0.1.9/Read-Text-0.1.9-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
 
 **终端安装或升级** · 再次运行同一条命令即可升级。已是最新构建时会跳过 DMG 下载。[安装脚本](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)会自动下载 DMG，核对校验值和应用签名，再将 Read Text 安装到 `/Applications`。
 
@@ -21,7 +21,9 @@ curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/instal
 <details>
 <summary><strong>升级与卸载</strong></summary>
 
-如果你使用当前源码构建的应用，点波形菜单里的「检查更新…」即可向 GitHub 查询最新稳定版。v0.1.8 的 DMG 尚无此功能。仅更新安装脚本时不会提示升级。发现新版后，点「查看发布页面」即可打开官方 GitHub 发布页。应用不会在后台检查或自动安装更新。
+从 **v0.1.8** 升级时，请使用上面的 DMG 或终端命令。应用内的「检查更新…」功能从 v0.1.9 开始提供。
+
+点波形菜单里的「检查更新…」即可向 GitHub 查询最新稳定版。发现新版后，点「查看发布页面」即可打开官方发布页。仅更新安装脚本时不会提示升级。应用不会在后台检查或自动安装更新。
 
 升级前请保存需要的录音。如果应用正在运行，脚本会先退出，升级后重新打开。脚本只管理系统「应用程序」和旧版的 `~/Applications`，请先退出其他位置的副本。
 

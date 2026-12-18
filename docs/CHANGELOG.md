@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.9 · Build 47 · Unreleased
+## [v0.1.9](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · Build 47 · 2026-12-18
 
 - Choose **Check for Updates…** in the waveform menu to check for a newer stable version. Open the GitHub release page with **View Release**. The app does not check in the background or install updates automatically.
 - If you use v0.1.8, upgrade with the DMG or the Terminal installer. The v0.1.8 app has no update menu.

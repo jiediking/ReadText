@@ -6,9 +6,9 @@ Mac でテキストを選択し、<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Mac にインストールする
 
-**Apple シリコン · macOS 27 以降** · [リリースノート](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 チェックサム](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
+**Apple シリコン · macOS 27 以降** · [リリースノート](https://github.com/jiediking/ReadText/releases/tag/v0.1.9) · [SHA-256 チェックサム](https://github.com/jiediking/ReadText/releases/download/v0.1.9/SHA256SUMS.txt)
 
-**[DMG をダウンロード（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
+**[DMG をダウンロード（v0.1.9）](https://github.com/jiediking/ReadText/releases/download/v0.1.9/Read-Text-0.1.9-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
 
 **ターミナルからインストール・更新** · 同じコマンドをもう一度実行すると更新できます。最新ビルドなら DMG のダウンロードを省略します。[インストーラ](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)は DMG をダウンロードし、チェックサムとアプリの署名を検証してから、Read Text を `/Applications` にコピーします。
 
@@ -21,7 +21,9 @@ curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/instal
 <details>
 <summary><strong>更新とアンインストール</strong></summary>
 
-現在のソースからビルドしたアプリでは、波形アイコンのメニューから **Check for Updates…** を選ぶと、GitHub で最新の安定版を確認できます。v0.1.8 の DMG にはこの機能はありません。インストーラだけの変更は更新の対象外です。新版がある場合は **View Release** を選ぶと、GitHub の公式リリースページが開きます。バックグラウンドでの更新確認や自動インストールは行いません。
+**v0.1.8 から更新する場合**は、上記の DMG またはターミナルのコマンドをお使いください。アプリ内での更新確認は v0.1.9 から利用できます。
+
+波形アイコンのメニューから **Check for Updates…** を選ぶと、GitHub で最新の安定版を確認できます。新しいバージョンがある場合は **View Release** を選ぶと、公式リリースページが開きます。インストーラだけの変更は更新通知の対象外です。バックグラウンドでの更新確認や自動インストールは行いません。
 
 必要な音声を保存してから更新してください。起動中のアプリは更新時に終了し、更新後に再び開きます。インストーラの対象はシステムの「アプリケーション」と旧版の `~/Applications` です。別の場所にあるコピーは先に終了してください。
 
