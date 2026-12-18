@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The `purge` preview now lists recognized Python installations, partial downloads, service directories and caches. The installer checks for changed files, linked folders and the configured export folder before removal. It preserves unrelated tools and files alongside managed models.
+- The rollback test now checks that the restored interpreter points to the same file even when macOS gives the temporary folder two different paths.
+- Add automated checks for the installer, local services, Swift reading behavior, notices and build provenance. Local Swift checks render audio offline without opening a sound device.
+
+## Installer update · 2026-12-18
+
+The [updated installer](https://github.com/jiediking/ReadText/commit/0f234048c881771406fcad1c0b132671b5620191) skips downloads for the current build and supports app-only removal and confirmed data removal. The installer and checksums changed. The v0.1.8 app and DMG stayed the same.
+
+## [v0.1.8](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · Build 46 · 2026-12-18
+
+First public release for Apple silicon Macs running macOS 27 or later.
+
 ### Reading
 
 - Read selected text through OpenAI, MLX Audio or Voicebox and switch services from the menu bar. Local reading works without a cloud key.

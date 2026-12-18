@@ -1,0 +1,48 @@
+name: Read Text checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check shell syntax
+        run: |
+          /bin/bash -n install.sh
+          /bin/bash -n Tests/distribution.sh
+          for script in Scripts/*.sh Resources/LocalSpeech/*.sh; do
+            /bin/zsh -fn "$script"
+          done
+      - name: Check notices and build provenance
+        run: |
+          python3.12 -IB Tests/distribution_notices.py
+          python3.12 -IB Tests/provenance_checks.py
+      - name: Check managed services and installation
+        run: |
+          python3.12 -IB Tests/runtime_guards.py
+          python3.12 -IB Tests/service_checks.py
+          python3.12 -IB Tests/installation_checks.py
+      - name: Check uninstall and purge in a temporary home
+        run: /bin/bash Tests/distribution.sh --purge-only
+      - name: Run offline Swift checks
+        env:
+          READTEXT_LOCAL_ROOT: ${{ runner.temp }}/readtext-local
+          READTEXT_SILENT_QA: '1'
+        run: /bin/zsh -f Scripts/check.sh --local-only

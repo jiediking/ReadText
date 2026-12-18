@@ -24,13 +24,19 @@ Use a separate macOS test account for desktop checks. Run only the checks releva
 
 ```sh
 python3.12 -IB Tests/distribution_notices.py
+python3.12 -IB Tests/provenance_checks.py
 python3.12 -IB Tests/runtime_guards.py
 python3.12 -IB Tests/service_checks.py
 python3.12 -IB Tests/installation_checks.py
+/bin/bash Tests/distribution.sh --purge-only
 READTEXT_SILENT_QA=1 /bin/zsh -f Scripts/check.sh --local-only
 ```
 
-The service fixtures use temporary files and loopback ports. The last command compiles Swift checks. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
+The [GitHub Actions workflow](../.github/workflows/checks.yml) runs these checks and shell syntax checks on pushes and pull requests to `main`. The service fixtures use temporary files and loopback ports. The `--purge-only` test uses a temporary home, simulated app state, preferences, confirmation and Keychain commands. It needs no DMG and exercises removal after the app is gone. Run the full distribution test on an isolated Mac before publishing.
+
+The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering. CI also sets `READTEXT_LOCAL_ROOT` to a disposable folder on the runner. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
+
+When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 
 ## Propose a change
 

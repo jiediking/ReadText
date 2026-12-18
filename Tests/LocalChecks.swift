@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import CoreMedia
 
@@ -7,7 +8,9 @@ enum LocalChecks {
     static func main() async throws {
         setlinebuf(stdout)
         if CommandLine.arguments == [CommandLine.arguments[0], "--local-only"] {
+            SpeechPlayer.useOfflineRendering = true
             do {
+                try checkOfflineAudio()
                 try await LocalServiceChecks.run()
                 try await LocalServiceChecks.checkSpeechPreflight()
                 try await LocalServiceChecks.checkStreamCompletion()
@@ -130,6 +133,24 @@ enum LocalChecks {
         if ProcessInfo.processInfo.environment["READTEXT_LIVE_CHECK"] == "1" {
             try await checkOpenAI()
         }
+    }
+
+    @MainActor
+    private static func checkOfflineAudio() throws {
+        let engine = AVAudioEngine()
+        let player = SpeechPlayer(engine: engine)
+        defer { player.stop() }
+        try expect(engine.isInManualRenderingMode && engine.manualRenderingMode == .offline,
+                   "Local checks require audio rendering without an output device")
+        try player.append(Data(repeating: 0, count: 4_800))
+        try player.seal()
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 2_400) else {
+            throw ReadError("Could not allocate the offline test buffer")
+        }
+        let status = try engine.renderOffline(buffer.frameCapacity, to: buffer)
+        try expect(status == .success && buffer.frameLength == buffer.frameCapacity,
+                   "The offline engine did not render the complete buffer")
+        print("PASS local audio renders without a system output device")
     }
 
     static func expect(_ condition: Bool, _ problem: String) throws {

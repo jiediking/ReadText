@@ -3,6 +3,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import re
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -62,21 +63,34 @@ exit 0
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"keep")
 
-    def run_install(self, provider, cancel=False, action="prepare", **kwargs):
+    def run_install(self, provider, cancel=False, action="prepare", cancel_on=None, **kwargs):
         with subprocess.Popen(["/bin/zsh", "-f", self.launcher, action, provider],
                               env=dict(self.env, **kwargs), stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
-            if cancel:
+            progress = ""
+            if cancel_on:
+                deadline = time.monotonic() + 8
+                while cancel_on not in progress.splitlines():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([child.stdout], [], [], remaining)[0]:
+                        break
+                    chunk = os.read(child.stdout.fileno(), 4096)
+                    if not chunk:
+                        break
+                    progress += chunk.decode()
+                child.terminate()
+            elif cancel:
                 for _ in range(400):
                     if (self.root/"running").exists() or child.poll() is not None:
                         break
                     time.sleep(.01)
                 child.terminate()
             out, err = child.communicate(timeout=8)
-            if cancel:
+            if cancel or cancel_on:
                 self.assertEqual(child.returncode, 130, err)
+            if cancel:
                 (self.root/"running").unlink()
-            return child.returncode, out.splitlines(), err
+            return child.returncode, (progress + out).splitlines(), err
 
     def test_bad_module_keeps_old_interpreter_and_service(self):
         runtime = self.root/"mlx/v2"
@@ -97,7 +111,9 @@ exit 0
         (self.resources/"native/python/client.py").write_bytes(b"changed")
         self.assertEqual(self.run_install("mlx", action="update")[0], 12)
         self.assertTrue(old.is_file())
-        self.assertEqual((runtime/"venv/bin/python").resolve(), old)
+        link = runtime/"venv/bin/python"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(strict=True), old.resolve(strict=True))
         self.assertFalse(self.python.exists())
         self.assertFalse((runtime/".repair-previous").exists())
 
@@ -220,7 +236,7 @@ exec sleep 12
         self.python.parent.rmdir()
         self.python.parent.parent.rmdir()
         requests = []
-        hit = self.root/"running"
+        release = threading.Event()
 
         class Server(BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -238,9 +254,7 @@ exec sleep 12
                 self.end_headers()
                 if len(requests) == 1:
                     self.wfile.write(data[:262144])
-                    time.sleep(.65)
-                    hit.touch()
-                    time.sleep(.6)
+                    release.wait(12)
                 else:
                     self.wfile.write(data[start:])
 
@@ -251,11 +265,16 @@ exec sleep 12
                 script = re.sub(r'    archive_sha=[a-f0-9]+', '    archive_sha='+hashlib.sha256(data).hexdigest(), portable.read_text())
                 script = re.sub(r'https://github.com/[^"]+', f'http://127.0.0.1:{http.server_port}/test', script)
                 portable.write_text(script)
-                self.launcher.write_text(self.launcher.read_text().replace("'=https'", "'=http'"))
-                _, lines, _ = self.run_install("mlx", True)
-                self.assertIn(f"runtime 262144 {len(data)}", lines)
+                # Flush the fixture's final curl buffer and cancel only after the launcher
+                # has actually reported the full prefix, even on a busy CI runner.
+                launcher = self.launcher.read_text().replace("'=https'", "'=http'")
+                self.launcher.write_text(launcher.replace("/usr/bin/curl -q", "/usr/bin/curl -q --no-buffer"))
+                expected = f"runtime 262144 {len(data)}"
+                _, lines, _ = self.run_install("mlx", cancel_on=expected)
+                release.set()
+                self.assertIn(expected, lines)
                 part = self.root/"tools/20261211.tar.gz.part"
-                self.assertEqual(part.stat().st_size, 262144)
+                self.assertEqual(part.read_bytes(), data[:262144])
                 status, _, err = self.run_install("mlx")
                 self.assertEqual(status, 0, err)
                 self.assertEqual(requests, [None, "bytes=262144-"])
@@ -265,6 +284,7 @@ exec sleep 12
                 self.assertEqual((lib/"lib-dynload/_socket.cpython-312-darwin.so").read_bytes(), b"patched")
                 self.assertTrue((self.root/"mlx/v2/provisioned").exists())
             finally:
+                release.set()
                 http.shutdown()
 
     def test_resume_and_fallback(self):

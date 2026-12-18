@@ -37,6 +37,7 @@ final class SpeechPlayer {
     var onError: ((Error) -> Void)?
 
     #if READTEXT_CHECKS
+    static var useOfflineRendering = false
     var beforeOutputStart: (() throws -> Void)?
     func simulateOutputChange() {
         engine.stop()
@@ -46,6 +47,13 @@ final class SpeechPlayer {
 
     init(engine: AVAudioEngine = AVAudioEngine()) {
         self.engine = engine
+        #if READTEXT_CHECKS
+        // Set the render mode before the mixer can open a hardware device.
+        if Self.useOfflineRendering {
+            do { try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 2_400) }
+            catch { setupError = error; return }
+        }
+        #endif
         engine.attach(node)
         do { try engine.connectNode(node, to: engine.mainMixerNode, format: format) }
         catch { setupError = error }
@@ -76,6 +84,10 @@ final class SpeechPlayer {
     }
 
     private var renderedPosition: TimeInterval? {
+        #if READTEXT_CHECKS
+        // Before the first offline render the node can expose an invalid timestamp.
+        if engine.isInManualRenderingMode && engine.manualRenderingSampleTime == 0 { return nil }
+        #endif
         // The node can have no player time while paused or just after resuming.
         guard !paused, let time = node.lastRenderTime, let player = node.playerTime(forNodeTime: time) else { return nil }
         return positionBase + max(0, Double(player.sampleTime) / player.sampleRate)
