@@ -6,11 +6,11 @@ Mac でテキストを選択し、<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Mac にインストールする
 
-**Apple シリコン · macOS 27 以降** · 公開後に利用できます。
+**Apple シリコン · macOS 27 以降** · [リリースノート](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 チェックサム](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
 
 **[DMG をダウンロード（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
 
-**ターミナルからインストール** · 次のコマンドでアプリをダウンロードし、検証後に `/Applications` にインストールされます。
+**ターミナルからインストール** · 次のコマンドで最新版をインストールできます。[インストーラ](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)は DMG をダウンロードし、チェックサムとアプリの署名を検証してから、Read Text を `/Applications` にコピーします。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash

@@ -6,11 +6,11 @@
 
 ## 在 Mac 上安装
 
-**Apple 芯片 · macOS 27 或更高版本** · 以下两种安装方式将在发布后开放。
+**Apple 芯片 · macOS 27 或更高版本** · [发行说明](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 校验文件](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
 
 **[下载 DMG（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
 
-**终端安装** · 运行以下命令，自动下载、校验并安装到 `/Applications`。
+**终端安装** · 运行以下命令安装最新版。[安装脚本](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)会自动下载 DMG，核对校验值和应用签名，再将 Read Text 安装到 `/Applications`。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash

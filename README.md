@@ -6,11 +6,11 @@ Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Install on Mac
 
-**Apple silicon · macOS 27 or later** · Both options will be available after release.
+**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.8) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.8/SHA256SUMS.txt)
 
 **[Download the DMG (v0.1.8)](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
 
-**Use Terminal** to download, verify and install Read Text in `/Applications`.
+**Use Terminal** to install the latest version. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
