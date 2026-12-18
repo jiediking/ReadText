@@ -25,6 +25,7 @@ Use a separate macOS test account for desktop checks. Run only the checks releva
 ```sh
 python3.12 -IB Tests/distribution_notices.py
 python3.12 -IB Tests/provenance_checks.py
+python3.12 -IB Tests/release_checks.py
 python3.12 -IB Tests/runtime_guards.py
 python3.12 -IB Tests/service_checks.py
 python3.12 -IB Tests/installation_checks.py
@@ -32,11 +33,27 @@ python3.12 -IB Tests/installation_checks.py
 READTEXT_SILENT_QA=1 /bin/zsh -f Scripts/check.sh --local-only
 ```
 
-The [GitHub Actions workflow](../.github/workflows/checks.yml) runs these checks and shell syntax checks on pushes and pull requests to `main`. The service fixtures use temporary files and loopback ports. The `--purge-only` test uses a temporary home, simulated app state, preferences, confirmation and Keychain commands. It needs no DMG and exercises removal after the app is gone. Run the full distribution test on an isolated Mac before publishing.
+The [GitHub Actions workflow](../.github/workflows/checks.yml) runs these checks and shell syntax checks on pushes and pull requests to `main`. The service fixtures use temporary files and loopback ports.
 
-The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering. CI also sets `READTEXT_LOCAL_ROOT` to a disposable folder on the runner. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
+The `--purge-only` test uses a temporary home, simulated app state, preferences, confirmation and Keychain commands. A signed stub exercises downgrade protection, migration, replacement, rollback and uninstall without mounting a DMG. If the app changes during rollback, the installer leaves the unexpected copy in place and reports where to recover the previous one. Inspect both copies before retrying.
+
+Candidate installers require a local image and skip the current-build shortcut and full uninstall tests. Run the full distribution test on an isolated Mac before publishing.
+
+The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering and exercises localization, selection, segmentation, highlight timing and response handling with fixtures. Live speech, device recovery and FFmpeg export checks run separately. CI also sets `READTEXT_LOCAL_ROOT` to a disposable folder on the runner. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
 
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
+
+## Verify a public release
+
+From a checkout containing both referenced commits, run the following read-only check. It uses the public GitHub API and downloads the three assets over HTTPS. It never runs the downloaded installer.
+
+```sh
+python3.12 -IB Scripts/check-release.py v0.1.8
+```
+
+The release notes should link **Source commit** and **installer revision** to full GitHub commit IDs. Use the same ID for both when the script ships with the app. The check compares the source link with the remote tag, verifies that the installer commit is available on GitHub and reproduces the script with the tagged version, build and downloaded DMG digest. It checks the asset names, GitHub digests and checksum file. This does not prove how the DMG was built. Keep the build record and run the signature and installation checks separately.
+
+For an installer-only update, record the verified DMG SHA-256 beforehand. After updating the script, checksums and installer link, run the same command with `--expected-dmg` followed by that saved digest. Without this comparison the check only establishes current consistency.
 
 ## Propose a change
 

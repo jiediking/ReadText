@@ -30,10 +30,11 @@ jobs:
           for script in Scripts/*.sh Resources/LocalSpeech/*.sh; do
             /bin/zsh -fn "$script"
           done
-      - name: Check notices and build provenance
+      - name: Check notices, build provenance and release fixtures
         run: |
           python3.12 -IB Tests/distribution_notices.py
           python3.12 -IB Tests/provenance_checks.py
+          python3.12 -IB Tests/release_checks.py
       - name: Check managed services and installation
         run: |
           python3.12 -IB Tests/runtime_guards.py
