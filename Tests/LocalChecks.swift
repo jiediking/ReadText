@@ -15,11 +15,7 @@ enum LocalChecks {
                 try await LocalServiceChecks.checkSpeechPreflight()
                 try await LocalServiceChecks.checkStreamCompletion()
                 try await LocalServiceChecks.checkSharedModelDeletion()
-                try checkMLXModelQueries()
-                try checkVoiceLanguages()
-                try checkLocalWave()
-                try checkWordHighlights()
-                try LocalSpeechTimingChecks.checkFastOpening()
+                try await checkReadingBasics()
             } catch { print("FAIL \(error.localizedDescription)"); exit(1) }
             return
         }
@@ -97,6 +93,23 @@ enum LocalChecks {
         catch { print("FAIL \(error.localizedDescription)"); exit(1) }
         do { try await LocalServiceChecks.checkStreamCompletion() }
         catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+        try await checkReadingBasics()
+        if ProcessInfo.processInfo.environment["READTEXT_TIMING_CHECK"] == "1" {
+            try await LocalSpeechTimingChecks.checkRecordings()
+        }
+        try checkExport()
+        try checkMP3EncoderProbe()
+        if ProcessInfo.processInfo.environment["READTEXT_AUDIO_CHECK"] == "1" {
+            try await checkPlayback()
+            await ReadingChecks.run()
+        }
+        if ProcessInfo.processInfo.environment["READTEXT_LIVE_CHECK"] == "1" {
+            try await checkOpenAI()
+        }
+    }
+
+    @MainActor
+    private static func checkReadingBasics() async throws {
         try checkAppLanguage()
         try checkAccessibleFootnotes()
         try checkAlignedFootnotes()
@@ -107,9 +120,6 @@ enum LocalChecks {
         try checkMixedRanges()
         try LocalSpeechTimingChecks.checkMerge()
         try LocalSpeechTimingChecks.checkFastOpening()
-        if ProcessInfo.processInfo.environment["READTEXT_TIMING_CHECK"] == "1" {
-            try await LocalSpeechTimingChecks.checkRecordings()
-        }
         try checkSpeechPauseTiming()
         try checkReflowedWordRanges()
         try await checkBraveTextLayout()
@@ -124,15 +134,6 @@ enum LocalChecks {
         try checkVoiceLanguages()
         try checkLocalWave()
         try await checkLimits()
-        try checkExport()
-        try checkMP3EncoderProbe()
-        if ProcessInfo.processInfo.environment["READTEXT_AUDIO_CHECK"] == "1" {
-            try await checkPlayback()
-            await ReadingChecks.run()
-        }
-        if ProcessInfo.processInfo.environment["READTEXT_LIVE_CHECK"] == "1" {
-            try await checkOpenAI()
-        }
     }
 
     @MainActor

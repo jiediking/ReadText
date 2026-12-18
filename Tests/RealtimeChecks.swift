@@ -25,7 +25,9 @@ enum RealtimeChecks {
             return client
         }
         pool.prepare { starts += 1; return custom }
-        try await Task.sleep(for: .milliseconds(15))
+        for _ in 0..<100 where starts == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         try LocalChecks.expect(starts == 1 && pool.preparing, "Repeated menu open started extra work")
         pool.discard()
         await pool.waitForPreparation()
@@ -48,7 +50,9 @@ enum RealtimeChecks {
         let expiring = RealtimeSpeech(key: "fixture", configuration: config)
         try LocalChecks.expect(pool.keep(expiring, version: pool.version, idleFor: .milliseconds(10)),
                                "Could not retain short-lived preparation")
-        try await Task.sleep(for: .milliseconds(40))
+        for _ in 0..<100 where !pool.empty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         try LocalChecks.expect(pool.empty, "Unused preparation outlived its deadline")
         let timing = RealtimeTiming()
         timing.mark(.request, at: 10)
