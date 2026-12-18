@@ -29,7 +29,9 @@ An upgrade closes and reopens the installed app if it was running. Save unfinish
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
 ```
 
-**Remove the app and its managed data.** Review the paths and estimated size, then type `PURGE` in Terminal to confirm. This also works after an ordinary uninstall. It deletes the current account’s Read Text settings, local OpenAI key, managed runtimes, caches, voices and models shared by MLX Audio and Voicebox. Cancel if another copy needs them. Exported MP3s and external model folders stay intact. Remove Accessibility access separately in System Settings.
+**Remove the app and its managed data.** This also works after an ordinary uninstall. It deletes this account’s Read Text settings, local OpenAI key, managed runtimes, caches, voices and models shared by MLX Audio and Voicebox. Cancel if another copy needs them.
+
+**Back up your voices and move personal files out of every listed folder.** Review the paths and estimated size before typing `PURGE` in Terminal. The installer removes the contents of those folders. It can leave unrecognized files under `Local Speech/tools/`. Older installers may skip Python entirely. Keep exported MP3s and external models outside the listed folders. Remove Accessibility access separately in System Settings.
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge

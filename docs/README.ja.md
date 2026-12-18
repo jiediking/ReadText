@@ -29,7 +29,9 @@ curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/instal
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
 ```
 
-**アプリと管理データを削除**します。対象のパスと容量の目安を確認し、ターミナルで `PURGE` と入力してください。通常のアンインストール後でも実行できます。現在のアカウントの設定、ローカルに保存した OpenAI キー、管理対象の実行環境、キャッシュ、音声、MLX Audio と Voicebox の共有モデルも削除されます。別のコピーで使用中の場合はキャンセルしてください。書き出した MP3 と外部のモデルフォルダは残ります。アクセシビリティの許可はシステム設定で別途削除できます。
+**アプリと管理データを削除**します。通常のアンインストール後でも実行できます。現在のアカウントの設定、ローカルに保存した OpenAI キー、管理対象の実行環境、キャッシュ、音声、MLX Audio と Voicebox の共有モデルも削除されます。別のコピーで使用中の場合はキャンセルしてください。
+
+**音声をバックアップし、一覧にあるすべてのフォルダから個人ファイルを移動してください。** パスと容量の目安を確認してから、ターミナルで `PURGE` と入力してください。一覧にあるフォルダの中身も削除されます。`Local Speech/tools/` 内で識別できないファイルは残ることがあります。古いインストーラでは Python 環境全体が残る場合があります。書き出した MP3 と外部モデルは一覧にない場所に保存してください。アクセシビリティの許可はシステム設定で別途削除できます。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge

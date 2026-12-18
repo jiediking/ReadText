@@ -94,13 +94,14 @@ stop_installed() {
 }
 protect_exports() {
     # Voicebox ships MP3 samples. Only exempt unmodified package files in its inventory.
-    local file site relative hash
+    local file site relative hash record
     site="$data/voicebox/v2/venv/lib/python3.12/site-packages"
     find -x "$1" -type f -iname '*.mp3' -print0 | while IFS= read -r -d '' file; do
-        if [[ "$file" == "$site/gradio/"* ]]; then
+        if [[ "$file" == "$site/gradio/"* && "$file" != *$'\n'* && "$file" != *$'\r'* ]]; then
             relative="${file#"$site/"}"
-            hash="$(openssl dgst -sha256 -binary < "$file" | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
-            if grep -Fq "$relative,sha256=$hash," "$site"/gradio-*.dist-info/RECORD; then
+            hash="$(openssl dgst -sha256 -binary < "$file" | openssl base64 -A | tr '+/' '-_' | tr -d '=')" || exit 1
+            record="$relative,sha256=$hash,$(stat -f %z "$file")" || exit 1
+            if grep -Fxq -e "$record" -e "$record"$'\r' "$site"/gradio-*.dist-info/RECORD; then
                 continue
             fi
         fi
@@ -110,33 +111,193 @@ protect_exports() {
 data="$HOME/Library/Application Support/Read Text/Local Speech"
 prefs="$HOME/Library/Preferences/$bundle_id.plist"
 cache="$HOME/Library/Caches/$bundle_id"
-# Enumerate only known roots. Never follow model links into a shared external cache.
+tools="$data/tools"
+# From the verified 20261211 archive in portable-python.sh. Preserve unknown
+# versions and directories with extra files, even if their names look familiar.
+python_layout=ef702a5931a117480261e70fceaced2a78faa9c09f8676bf965c207f38d1317b
+python_binary=ad78d8327253065242acc3b21e6334cf21274426c8b445fb9c357deaf9f1089f
+python_prefix=1f8b08000000000000ffecbd0b7854d5b538bece9c99c999c903924c32bc9309
+managed_python() (
+    local key="$2" file layout digest module=_socket.cpython-312-darwin.so
+    cd -P "$1" || exit 1
+    [[ -f bin/python3.12 && -x bin/python3.12 ]] || exit 1
+    [[ "$(shasum -a 256 < bin/python3.12)" == "$python_binary  -" ]] || exit 1
+    layout="$(LC_ALL=C find -s -x . ! -path './LICENSE-CPython-modules.txt' \
+        ! -name __pycache__ ! -path '*/__pycache__/*.pyc' -print0 | shasum -a 256)" || exit 1
+    [[ "$layout" == "$python_layout  -" ]] || exit 1
+    if [[ -z "$key" ]]; then
+        # The old interpreter has no patch record. Require a managed venv reference.
+        [[ ! -e LICENSE-CPython-modules.txt && ! -L LICENSE-CPython-modules.txt ]] || exit 1
+        for file in "$data"/{mlx,voicebox}/v2/venv/bin/python; do
+            if [[ -L "$file" && "$file" -ef bin/python3.12 ]]; then exit 0; fi
+        done
+        exit 1
+    fi
+    # Reconstruct the exact SHA256SUMS used to name the patched interpreter.
+    for file in lib lib/python3.12 lib/python3.12/{http,lib-dynload}; do
+        [[ -d "$file" && ! -L "$file" ]] || exit 1
+    done
+    digest="$(
+        for file in LICENSE-CPython-modules.txt lib/python3.12/http/client.py "lib/python3.12/lib-dynload/$module"; do
+            [[ -f "$file" && ! -L "$file" ]] || exit 1
+            shasum -a 256 < "$file" || exit 1
+        done | awk -v module="$module" '{print $1 "  " (NR==1 ? "LICENSE" : NR==2 ? "client.py" : module)}' | shasum -a 256
+    )" || exit 1
+    [[ "${digest:0:12}" == "$key" ]]
+)
+collect_python() {
+    local path name key prefix
+    [[ -d "$tools" ]] || return 0
+    [[ -r "$tools" && -x "$tools" ]] || fail "Cannot inspect $tools."
+    for path in "$tools"/python-20261211* "$tools/20261211.tar.gz.part" "$tools/python.lock"; do
+        name="${path##*/}"
+        if [[ "$name" =~ ^python-20261211(-([0-9a-f]{12})(-(mlx|voicebox))?)?$ ]]; then
+            key="${BASH_REMATCH[2]:-}"
+            [[ ! -L "$path" && -O "$path" && -d "$path" ]] || fail "Unexpected Python directory: $path"
+            [[ ! -L "$path/bin" && ! -L "$path/bin/python3.12" ]] || fail "Refusing a linked interpreter: $path"
+            managed_python "$path" "$key" || continue
+        elif [[ "$name" == python.lock || "$name" == 20261211.tar.gz.part ]]; then
+            [[ -e "$path" || -L "$path" ]] || continue
+            [[ ! -L "$path" && -O "$path" && -f "$path" ]] || fail "Unexpected Python file: $path"
+            if [[ "$name" == python.lock ]]; then
+                [[ ! -s "$path" ]] || continue
+            else
+                prefix="$(od -An -N32 -tx1 "$path" | tr -d ' \n')"
+                [[ "$prefix" == "$python_prefix" ]] || continue
+            fi
+        else
+            continue
+        fi
+        managed+=("$path")
+    done
+}
+# A path and its size alone cannot distinguish a replacement. Record identities
+# and metadata without reading model contents or following links. Only unlink
+# entries in the reviewed inventory, never a fresh recursive glob after a prompt.
+managed_tree() {
+    /usr/bin/perl - "$1" "${2:-}" "$HOME" "$export_dir" "$prefs" "$installed" "${managed[@]-}" <<'PERL'
+use strict;
+use warnings;
+use Digest::SHA;
+use Time::HiRes qw(lstat);
+my ($action, $expected, $home, $export, $prefs, $app, @roots) = @ARGV;
+my $volume = (lstat $home)[0] // die "Cannot inspect home.\n";
+my @export = length($export) ? stat($export) : ();
+my $sha = Digest::SHA->new(256);
+my @entries;
+my $changed = "Removal list changed. Review it again.\n";
+sub inspect {
+    my ($path, $parent) = @_;
+    my @s = lstat($path) or die $changed;
+    my $dir = -d _;
+    die "Refusing a mounted or unowned item: $path\n" if $s[0] != $volume || $s[4] != $<;
+    die "Move your export folder outside the listed folders first.\n"
+        if @export && $export[0] == $s[0] && $export[1] == $s[1];
+    $sha->add(join("\0", $path, @s[0,1,2,7,9,10]), "\0");
+    push @entries, [$path, $s[1], $parent, $dir] if $action eq 'remove';
+    return unless $dir;
+    opendir(my $dh, $path) or die "Cannot inspect $path: $!\n";
+    my @children = sort grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir($dh) or die $changed;
+    inspect("$path/$_", $s[1]) for @children;
+}
+for my $path ($prefs, $app) {
+    next unless length($path) && -e $path;
+    my @s = lstat($path) or die $changed;
+    $sha->add(join("\0", $path, @s[0,1,2,7,9,10]), "\0");
+}
+for my $root (grep { length } @roots) {
+    die $changed unless index($root, "$home/") == 0;
+    my $parent = $root;
+    $parent =~ s{/[^/]+$}{};
+    my @p = lstat($parent);
+    die $changed unless @p && -d _ && $p[0] == $volume;
+    $sha->add("$parent\0$p[1]\0");
+    inspect($root, $p[1]);
+}
+my $digest = $sha->hexdigest;
+if ($action eq 'review') { print $digest; exit 0 }
+die $changed unless $action eq 'remove' && $digest eq $expected;
+for my $entry (reverse @entries) {
+    my ($path, $inode, $parent, $dir) = @$entry;
+    my ($folder, $name) = $path =~ m{^(.+)/([^/]+)$}s;
+    chdir($folder) or die $changed;
+    my @p = lstat('.');
+    my @s = lstat($name);
+    die $changed unless @p && @s && $p[0] == $volume && $p[1] == $parent &&
+        $s[0] == $volume && $s[1] == $inode;
+    ($dir ? rmdir($name) : unlink($name)) or die "Removal incomplete at $path: $!\n";
+}
+PERL
+}
+
+# Only remove recognized children. A user may keep other files alongside a
+# service, and HF_HOME can contain credentials unrelated to Read Text.
+collect_services() {
+    local dir
+    for dir in "$data"/{mlx,voicebox}/v2 "$data/models"/models--*--* \
+        "$data/models/.locks" "$data/hugging-face"/{hub,xet,assets,modules} "$cache/fsCachedData"; do
+        [[ ! -L "$dir" ]] || fail "Refusing a linked path: $dir"
+        [[ -d "$dir" ]] || continue
+        case "$dir" in
+            "$data/mlx/v2"|"$data/voicebox/v2")
+                [[ -f "$dir/install.lock" && ! -L "$dir/install.lock" ]] || continue ;;
+            "$data/models"/models--*)
+                [[ "${dir##*/}" =~ ^models--[a-zA-Z0-9._-]+--[a-zA-Z0-9._-]+$ ]] || continue
+                [[ -d "$dir/blobs" || -d "$dir/snapshots" ]] || continue ;;
+        esac
+        managed+=("$dir")
+    done
+    for dir in "$cache"/{Cache.db,Cache.db-shm,Cache.db-wal}; do
+        [[ ! -L "$dir" ]] || fail "Refusing a linked path: $dir"
+        if [[ -f "$dir" ]]; then managed+=("$dir"); fi
+    done
+}
 inspect_data() {
-    local dir size total=0
+    local dir size total=0 volume
+    volume="$(stat -f %d "$HOME")"
     for dir in "$HOME" "$HOME/Library" "$HOME/Library/Application Support" \
         "$HOME/Library/Application Support/Read Text" "$data" "$HOME/Library/Preferences" "$HOME/Library/Caches" \
-        "$prefs" "$data"/{mlx,voicebox,models,hugging-face} "$cache"; do
+        "$prefs" "$tools" "$data"/{mlx,voicebox,models,hugging-face} "$cache"; do
         [[ ! -L "$dir" ]] || fail "Refusing a linked path: $dir"
         [[ -e "$dir" ]] || continue
         [[ -O "$dir" && ( ( "$dir" != "$prefs" && -d "$dir" ) || ( "$dir" == "$prefs" && -f "$dir" ) ) ]] || fail "Unexpected owner or type: $dir"
+        [[ "$(stat -f %d "$dir")" == "$volume" ]] || fail "Refusing a mounted path: $dir"
     done
-    for dir in "$data"/{mlx,voicebox,models,hugging-face} "$cache" "$prefs" "$installed"; do
+    # Keep the exact set of existing paths for both the preview and deletion.
+    managed=()
+    collect_services
+    collect_python
+    if [[ -e "$prefs" ]]; then
+        /usr/bin/defaults read "$bundle_id" >/dev/null 2>&1 || fail 'Cannot verify Read Text preferences.'
+    fi
+    export_dir="$(/usr/bin/defaults read "$bundle_id" audioFolder 2>/dev/null || true)"
+    inventory="$(managed_tree review)"
+    listing=''
+    for dir in "${managed[@]-}" "$prefs" "$installed"; do
         [[ -e "$dir" ]] || continue
         protect_exports "$dir" || fail "Cannot safely remove $dir."
         size="$(du -skx "$dir" | awk '{print $1}')" || fail "Cannot measure $dir."
-        printf '%10s KiB  %s\n' "$size" "$dir"
+        printf -v listing '%s%10s KiB  %s\n' "$listing" "$size" "$dir"
         total=$((total + size))
     done
-    printf 'Estimated total: %s KiB\n' "$total"
+    printf -v listing '%sEstimated total: %s KiB' "$listing" "$total"
 }
 confirm_purge() {
     printf 'Permanently delete the listed items, your Read Text preferences and the OpenAI key stored by Read Text.\n'
-    printf 'This includes local voices and models shared by MLX Audio and Voicebox in this account. Cancel if another copy needs them.\n'
-    preview="$(inspect_data)"
+    printf 'This removes all contents of the listed folders, including local voices and shared models. Back up personal files first. Cancel if another copy needs them.\n'
+    inspect_data
+    preview="$listing"
+    approved="$inventory"
     printf '%s\n' "$preview"
     printf 'Type PURGE to continue: ' >&2
     local answer
     IFS= read -r answer </dev/tty && [[ "$answer" == PURGE ]] || fail 'Purge cancelled. Nothing was removed.'
+}
+recheck_purge() {
+    check_locations
+    inspect_data
+    [[ "$listing" == "$preview" && "$inventory" == "$approved" ]] || fail 'Removal list changed. Review it again.'
 }
 check_idle() {
     local dir result status
@@ -153,29 +314,36 @@ check_idle() {
 }
 purge_data() {
     local dir
-    /usr/bin/security delete-generic-password -s "$bundle_id" -a openai-project-key >/dev/null 2>&1 || \
+    if /usr/bin/security delete-generic-password -s "$bundle_id" -a openai-project-key >/dev/null 2>&1; then
+        printf 'Removed the local OpenAI key from Keychain.\n'
+    else
         [[ $? == 44 ]] || fail 'Could not remove the Read Text key. Check Keychain access and retry.'
+    fi
+    # Keychain may have prompted for access. Recheck before touching any files.
+    recheck_purge
+    check_idle
+    [[ "$(app_state check)" == stopped ]] || fail 'Read Text is running again. Quit it and retry.'
+    managed_tree remove "$approved"
     if /usr/bin/defaults read "$bundle_id" >/dev/null 2>&1 || [[ -e "$prefs" ]]; then
         /usr/bin/defaults delete "$bundle_id" || fail 'Could not remove Read Text preferences.'
     fi
-    for dir in "$data"/{mlx,voicebox,models,hugging-face} "$cache"; do
-        [[ -d "$dir" ]] || continue
-        find -x "$dir" -depth -delete || fail "Data removal incomplete. Check $dir and retry."
+    for dir in "$tools" "$data"/{mlx,voicebox,models,hugging-face} "$cache" "$data" "$HOME/Library/Application Support/Read Text"; do
+        if [[ -d "$dir" && ! "$dir" -ef "$export_dir" ]]; then rmdir "$dir" 2>/dev/null || true; fi
     done
-    rmdir "$data" "$HOME/Library/Application Support/Read Text" 2>/dev/null || true
-    printf 'Removed managed data for this account. Exported MP3s and external model folders are untouched.\n'
+    printf 'Removed the listed data for this account.\n'
+    for dir in "$data" "$cache"; do
+        if [[ -d "$dir" ]]; then printf 'Kept unlisted items in %s\n' "$dir"; fi
+    done
 }
 
 check_locations
 if [[ "$action" != install ]]; then
     if [[ "$action" == purge ]]; then
         confirm_purge
-        check_locations
-        reviewed="$(inspect_data)"
-        [[ "$reviewed" == "$preview" ]] || fail 'Removal list changed. Review it again.'
+        recheck_purge
         stop_installed
-        inspect_data >/dev/null
         check_idle
+        recheck_purge
         purge_data
     elif [[ -n "$installed" ]]; then
         stop_installed

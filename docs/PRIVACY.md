@@ -31,6 +31,14 @@ To revoke access, turn off Read Text in **System Settings → Privacy & Security
 | Local services and models | The default folder is `~/Library/Application Support/Read Text/Local Speech/`. It contains runtimes, pairing data, third-party service databases, and the model cache. Check for sharing warnings before deleting models in **Manage Models…**. |
 | Settings and logs | Preferences store your language, shortcuts, service, model, voice, and other choices. Diagnostics may include timings and text positions. Review logs before sharing them. Keep keys, pairing files, databases, private selections, and recordings out of bug reports. |
 
-Uninstalling the app leaves some local resources behind. To remove local services entirely, back up any models and voices you need, quit the app, check that no other software uses the folder, then remove the relevant files in Finder. Third-party retention can vary by component version and feature.
+## Uninstalling and removing data
+
+The [installer’s `uninstall` command](../README.md#install-on-mac) removes only the app. To also remove managed data for the current account, back up any models and voices you need and stop other copies and services before running `purge`. You can run it after uninstalling the app. Review the list before typing `PURGE`. If the list changes, the installer stops so you can review it again.
+
+**The contents of each listed folder will be deleted.** Move personal files out first. This includes recordings you renamed and files you placed inside a service or model folder. If your configured export folder is inside a listed directory, move it and select the new location in Read Text. If you see an MP3 warning, move the recording out before retrying. The installer does not follow model links into external folders.
+
+The source installer lists individual service and model directories and recognized caches. Under `Local Speech/tools/`, it checks the Python executable and directory layout against the pinned distribution, verifies the patch record or an older service reference, and recognizes the matching partial download and empty lock file. Unrecognized versions and Python folders with additional personal files can remain. Older installers may omit Python entirely.
+
+The installer checks the list again after Keychain access. If it stops at that point, the local key may already have been removed. An interrupted removal can also leave some files behind. Review the remaining paths before retrying. Remove Accessibility access separately in System Settings. Third-party retention can vary by component version and feature.
 
 [Back to Read Text](../README.md)

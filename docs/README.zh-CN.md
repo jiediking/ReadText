@@ -29,7 +29,9 @@ curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/instal
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
 ```
 
-**彻底卸载**会列出路径和预计释放的空间。核对后，在终端输入 `PURGE` 才会删除。普通卸载后也可以运行。此操作会删除当前账户的 Read Text 设置、保存在本机的 OpenAI 密钥、托管的运行环境、缓存、声线和 MLX Audio 与 Voicebox 共用的模型。其他副本仍需使用时请取消。已导出的 MP3 和外部模型目录保留。辅助功能授权可在系统设置中单独移除。
+**彻底卸载**在普通卸载后也可以运行。此操作会删除当前账户的 Read Text 设置、保存在本机的 OpenAI 密钥、托管的运行环境、缓存、声线和 MLX Audio 与 Voicebox 共用的模型。其他副本仍需使用时请取消。
+
+**请先备份声线，并把个人文件移出清单中的所有目录。** 核对路径和预计释放的空间后，再在终端输入 `PURGE` 确认。安装器会删除所列目录中的内容。`Local Speech/tools/` 下无法识别的文件可能会保留，旧版安装器可能跳过整个 Python 环境。请把导出的 MP3 和外部模型保存在所列目录之外。辅助功能授权可在系统设置中单独移除。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge
