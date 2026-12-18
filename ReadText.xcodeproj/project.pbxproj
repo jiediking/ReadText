@@ -36,12 +36,13 @@
         000000000000000000000036 = { isa = PBXBuildFile; fileRef = 000000000000000000000026; };
         00000000000000000000001A = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
         00000000000000000000001D = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = "en.lproj/Localizable.strings"; sourceTree = "<group>"; };
-        00000000000000000000001B = { isa = PBXVariantGroup; children = (00000000000000000000001D, 00000000000000000000001A,); name = "Localizable.strings"; sourceTree = "<group>"; };
+        00000000000000000000003A = { isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = "ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+        00000000000000000000001B = { isa = PBXVariantGroup; children = (00000000000000000000001D, 00000000000000000000001A, 00000000000000000000003A,); name = "Localizable.strings"; sourceTree = "<group>"; };
         00000000000000000000001C = { isa = PBXGroup; children = (00000000000000000000001B, 00000000000000000000001E, 000000000000000000000024, 000000000000000000000026,); path = Resources; sourceTree = "<group>"; };
         00000000000000000000001E = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         00000000000000000000002E = { isa = PBXBuildFile; fileRef = 00000000000000000000001B; };
         00000000000000000000002F = { isa = PBXBuildFile; fileRef = 00000000000000000000001E; };
-        000000000000000000000001 = { isa = PBXProject; buildConfigurationList = 00000000000000000000000A; compatibilityVersion = "Xcode 15.0"; developmentRegion = en; knownRegions = (en, "zh-Hans", Base, ); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000005, ); };
+        000000000000000000000001 = { isa = PBXProject; buildConfigurationList = 00000000000000000000000A; compatibilityVersion = "Xcode 15.0"; developmentRegion = en; knownRegions = (en, "zh-Hans", ja, Base, ); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000005, ); };
         000000000000000000000002 = { isa = PBXGroup; children = (000000000000000000000003, 00000000000000000000001C, 000000000000000000000004,); sourceTree = "<group>"; };
         000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, 000000000000000000000018, 000000000000000000000019, 000000000000000000000020, 000000000000000000000021, 000000000000000000000022, 000000000000000000000027, 000000000000000000000023, 000000000000000000000025, 000000000000000000000038,); path = Sources; sourceTree = "<group>"; };
         000000000000000000000004 = { isa = PBXGroup; children = (000000000000000000000006,); name = Products; sourceTree = "<group>"; };

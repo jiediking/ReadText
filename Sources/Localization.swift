@@ -3,6 +3,7 @@ import Foundation
 enum AppLanguage: String, CaseIterable {
     case english = "en"
     case simplifiedChinese = "zh-Hans"
+    case japanese = "ja"
 
     private static let preference = "interfaceLanguage"
 
@@ -10,6 +11,7 @@ enum AppLanguage: String, CaseIterable {
         switch self {
         case .english: "English"
         case .simplifiedChinese: "简体中文"
+        case .japanese: "日本語"
         }
     }
 

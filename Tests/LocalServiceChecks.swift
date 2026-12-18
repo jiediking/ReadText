@@ -268,7 +268,7 @@ enum LocalServiceChecks {
     private static func checkWarmSelection() async throws {
         let qwen = LocalSpeechModel.voiceboxQwen.id
         let defaults = UserDefaults.standard
-        let saved = ["speechSource", "localSpeechProvider", "voiceboxSpeechModel", "voiceboxSpeechVoice"]
+        let saved = ["speechSource", "localSpeechProvider", "voiceboxSpeechModel", "voiceboxSpeechVoice", "interfaceLanguage"]
             .map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         defaults.set("local", forKey: "speechSource")
@@ -325,10 +325,19 @@ enum LocalServiceChecks {
         select("Old.")
         await Task.yield()
         select("Latest.")
+        reader.language = .japanese
         try await Task.sleep(for: .milliseconds(50))
         stream("ready")
         try await wait { reader.canReplay }
         try LocalChecks.expect(requests == ["Latest."], "Warm-up did not send exactly the latest selection")
+        let recording = reader.player.recording
+        for language in [AppLanguage.simplifiedChinese, .english] {
+            reader.language = language
+            try LocalChecks.expect(reader.canReplay && reader.player.recording === recording &&
+                                   reader.localProvider == .voicebox && reader.voiceboxModelID == qwen &&
+                                   reader.voiceboxVoiceID == qwen + ":test",
+                                   "Changing the interface language affected the local voice or reading")
+        }
         reader.stop()
         stream("ready")
         select("Hot.")
@@ -362,7 +371,7 @@ enum LocalServiceChecks {
         reader.selectProvider(.openAI)
         try LocalChecks.expect(!reader.preparingReading && !reader.canRetryReading && requests.count == 4,
                                "Pending selection survived a provider change")
-        print("PASS Voicebox waits for warm-up, keeps only current authorized text and gates previews")
+        print("PASS Voicebox waits for warm-up, keeps authorized text, gates previews and preserves reading across interface languages")
     }
 
     static func checkSharedModelDeletion() async throws {

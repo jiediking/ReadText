@@ -109,6 +109,7 @@ struct MenuPanel: View {
                     Text(reader.text("Read Text \(latest) is available.")).font(.callout.weight(.medium))
                     Text(reader.text("Installed version \(current)")).font(.caption).foregroundStyle(.secondary)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Link(reader.text("View Release"), destination: page).fixedSize()
             }
@@ -146,20 +147,9 @@ struct MenuPanel: View {
             PlaybackProgress(reader: reader)
         }
         if showsReadingResult {
-            HStack(spacing: 10) {
-                if offersReadAction {
-                    if reader.savedFile != nil {
-                        readButton.buttonStyle(.bordered)
-                    } else {
-                        readButton.buttonStyle(.borderedProminent)
-                    }
-                }
-                if reader.canReplay {
-                    Button(reader.text("Replay"), systemImage: "play.fill", action: reader.replayFromStart)
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                        .padding(.horizontal, 4)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { resultActions }
+                VStack(alignment: .leading, spacing: 6) { resultActions }
             }
         } else if reader.busy {
             HStack {
@@ -181,6 +171,23 @@ struct MenuPanel: View {
         }
     }
 
+    @ViewBuilder
+    private var resultActions: some View {
+        if offersReadAction {
+            if reader.savedFile != nil {
+                readButton.buttonStyle(.bordered)
+            } else {
+                readButton.buttonStyle(.borderedProminent)
+            }
+        }
+        if reader.canReplay {
+            Button(reader.text("Replay"), systemImage: "play.fill", action: reader.replayFromStart)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .padding(.horizontal, 4)
+        }
+    }
+
     private func sourceLabel(_ source: String) -> some View {
         Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             .accessibilityLabel(reader.text("Source: \(source)"))
@@ -191,7 +198,7 @@ struct MenuPanel: View {
         return Button(action: read) {
             HStack {
                 Label(reader.text(title), systemImage: "text.cursor")
-                    .fixedSize()
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if let shortcut = reader.shortcutLabels[.read] {
                     Text(shortcut).fixedSize()

@@ -760,17 +760,35 @@ enum LocalChecks {
         }
         defer { preferences.removePersistentDomain(forName: suite) }
         try expect(AppLanguage.saved(in: preferences) == .english, "A fresh install did not default to English")
-        AppLanguage.simplifiedChinese.save(in: preferences)
-        try expect(AppLanguage.saved(in: preferences) == .simplifiedChinese, "Language choice was not saved")
-        AppLanguage.english.save(in: preferences)
-        try expect(AppLanguage.saved(in: preferences) == .english, "Switching back to English was not saved")
+        let japanese = AppLanguage.japanese
+        try expect(japanese.rawValue == "ja" && japanese.name == "日本語" && AppLanguage.allCases.contains(japanese),
+                   "Missing Japanese in App Language")
+        for language in [AppLanguage.simplifiedChinese, japanese, .english] {
+            language.save(in: preferences)
+            try expect(AppLanguage.saved(in: preferences) == language, "Language choice was not saved")
+        }
 
         let resources = URL(fileURLWithPath: "Resources", isDirectory: true)
+        func strings(_ language: AppLanguage) throws -> [String: String] {
+            let url = resources.appendingPathComponent("\(language.rawValue).lproj/Localizable.strings")
+            let data = try Data(contentsOf: url)
+            return try PropertyListDecoder().decode([String: String].self, from: data)
+        }
+        let chineseStrings = try strings(.simplifiedChinese)
+        let japaneseStrings = try strings(japanese)
+        try expect(Set(japaneseStrings.keys) == Set(chineseStrings.keys), "Japanese and Chinese translation keys differ")
+        func placeholders(_ text: String) -> [String] {
+            text.matches(of: #/%@|%lld/#).map { String($0.output) }
+        }
+        for (key, value) in japaneseStrings {
+            try expect(!value.isEmpty && placeholders(key) == placeholders(value), "Invalid Japanese translation: \(key)")
+        }
         let updates = LocalizedStringResource("Check for Updates…", bundle: .atURL(resources))
         try expect(AppLanguage.english.text(updates) == "Check for Updates…" &&
                    AppLanguage.simplifiedChinese.text(updates) == "检查更新…", "Missing update action")
         let release = LocalizedStringResource("View Release", bundle: .atURL(resources))
-        try expect(AppLanguage.simplifiedChinese.text(release) == "查看发布页面", "Missing release action")
+        try expect(AppLanguage.simplifiedChinese.text(release) == "查看发布页面" &&
+                   japanese.text(release) == "リリースを表示", "Missing localized release action")
         let version = "0.1.10"
         let available = LocalizedStringResource("Read Text \(version) is available.", bundle: .atURL(resources))
         try expect(AppLanguage.english.text(available) == "Read Text 0.1.10 is available." &&
@@ -780,16 +798,25 @@ enum LocalChecks {
         let feedback = LocalizedStringResource(describing: ReadError(message))
         try expect(AppLanguage.english.text(feedback) == "Source: Brave Browser", "English feedback changed the source name")
         try expect(AppLanguage.simplifiedChinese.text(feedback) == "来源：Brave Browser", "Existing feedback did not localize")
+        try expect(japanese.text(feedback) == "読み上げ元：Brave Browser", "Japanese feedback lost the source")
         try expect(AppLanguage.english.text(feedback) == "Source: Brave Browser", "Existing feedback did not switch back")
         let title = LocalizedStringResource("Read Text Settings", bundle: .atURL(resources))
         try expect(AppLanguage.english.text(title) == "Read Text Settings", "English settings title missing")
         try expect(AppLanguage.simplifiedChinese.text(title) == "Read Text 设置", "Chinese settings title missing")
+        try expect(japanese.text(title) == "Read Text の設定" && japanese.text(updates) == "アップデートを確認…" &&
+                   japanese.text(available) == "Read Text 0.1.10 に更新できます。", "Missing Japanese settings or update text")
         let request = LocalizedStringResource("Request Permission", bundle: .atURL(resources))
         try expect(AppLanguage.simplifiedChinese.text(request) == "请求授权", "Missing Accessibility action")
         let path = "/Applications/Read Text.app"
         let help = LocalizedStringResource("Check that Accessibility is enabled for this copy: \(path). If missing, click + to add it. If already on, quit and reopen this copy.", bundle: .atURL(resources))
         let localized = AppLanguage.simplifiedChinese.text(help)
         try expect(localized.contains(path) && localized.contains("辅助功能"), "Missing app path in permission help")
+        try expect(japanese.text(help).contains(path) && japanese.text(request) == "アクセスをリクエスト",
+                   "Missing Japanese permission guidance")
+        let rejection = LocalSpeechError.rejected("Voicebox", 503)
+        let speechError = LocalizedStringResource(rejection.message.defaultValue, bundle: .atURL(resources))
+        try expect(japanese.text(speechError) == "Voicebox で音声を生成できませんでした（HTTP 503）。ローカルのモデルとサービスを確認してください。",
+                   "Japanese speech error did not preserve the provider and HTTP status")
         print("PASS default English, saved language choices, localized settings and live feedback")
     }
 
