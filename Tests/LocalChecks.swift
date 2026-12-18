@@ -111,6 +111,7 @@ enum LocalChecks {
     @MainActor
     private static func checkReadingBasics() async throws {
         try checkAppLanguage()
+        try await checkAppUpdates()
         try checkAccessibleFootnotes()
         try checkAlignedFootnotes()
         try checkAlignedLinkSpaces()
@@ -686,6 +687,72 @@ enum LocalChecks {
         print("PASS sentence wash separates visual lines and retains visible fragments")
     }
 
+    static func checkAppUpdates() async throws {
+        func release(_ tag: String, draft: Bool = false, preview: Bool = false, page: String? = nil) -> Data {
+            let url = page ?? "https://github.com/jiediking/ReadText/releases/tag/\(tag)"
+            return Data("""
+            {"tag_name":"\(tag)","draft":\(draft),"prerelease":\(preview),"html_url":"\(url)"}
+            """.utf8)
+        }
+        func check(_ response: ServiceFixture.Response, from current: String = "0.1.8") async throws -> AppUpdate {
+            ServiceFixture.install { request in
+                guard request.url?.absoluteString == "https://api.github.com/repos/jiediking/ReadText/releases/latest",
+                      request.httpBody == nil, request.httpBodyStream == nil,
+                      request.value(forHTTPHeaderField: "User-Agent") == "ReadText",
+                      request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json",
+                      request.value(forHTTPHeaderField: "Authorization") == nil,
+                      request.value(forHTTPHeaderField: "Cookie") == nil else { return .failure(.badURL) }
+                return response
+            }
+            let result = await AppUpdate.check(current: current, protocolClass: ServiceFixture.self)
+            try expect(ServiceFixture.methods == ["GET"], "Expected one explicit update request")
+            return result
+        }
+        ServiceFixture.install { _ in .failure(.badURL) }
+        for version in [nil, "1.2", "0.1.8-beta"] {
+            let result = await AppUpdate.check(current: version, protocolClass: ServiceFixture.self)
+            try expect(result == .failed && ServiceFixture.methods.isEmpty, "Invalid local version contacted GitHub")
+        }
+        for (local, newer) in [("0.1.9", "0.1.10"), ("0.1.10", "0.2.0"), ("0.9.9", "1.0.0")] {
+            let result = try await check(.reply(200, release("v" + newer)), from: local)
+            let page = URL(string: "https://github.com/jiediking/ReadText/releases/tag/v\(newer)")!
+            try expect(result == .available(current: local, latest: newer, page: page), "Wrong update or release page")
+        }
+        for tag in ["v0.1.8", "v0.1.7"] {
+            let result = try await check(.reply(200, release(tag)))
+            try expect(result == .upToDate("0.1.8"), "Installer-only change or downgrade offered")
+        }
+        let valid = release("v1.0.0")
+        for data in [release("v1.0.0", draft: true), release("v1.0.0", preview: true),
+                     release("v1.0.0-beta"), release("v1..0"), release("v1.0.0/other"), release("v1.0.0?url=bad"),
+                     release("v1.00.0"), release("v18446744073709551616.0.0"), Data("{}".utf8),
+                     valid + Data(repeating: 32, count: 256 * 1024)] {
+            let result = try await check(.reply(200, data))
+            try expect(result == .failed, "Invalid release metadata produced a version result")
+        }
+        let failures: [ServiceFixture.Response] = [.redirect, .reply(302, valid), .reply(403, valid), .reply(429, valid),
+                                                   .failure(.timedOut), .failure(.notConnectedToInternet)]
+        for response in failures {
+            let result = try await check(response)
+            try expect(result == .failed, "An unverified release produced a version result")
+        }
+        for page in ["https://example.org/other", "https://github.com/jiediking/ReadText/releases/tag/v0.1.8"] {
+            let result = try await check(.reply(200, release("v1.0.0", page: page)))
+            try expect(result == .failed, "Mismatched release page produced an update")
+        }
+        ServiceFixture.install { _ in .pending }
+        let pending = Task { await AppUpdate.check(current: "0.1.8", protocolClass: ServiceFixture.self) }
+        for _ in 0..<200 where ServiceFixture.methods.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let cancelled = ContinuousClock.now
+        pending.cancel()
+        let result = await pending.value
+        try expect(result == .failed && ServiceFixture.methods == ["GET"] && cancelled.duration(to: .now) < .seconds(2),
+                   "Closing the menu did not cancel the update request promptly")
+        let retried = try await check(.reply(200, release("v0.1.8")))
+        try expect(retried == .upToDate("0.1.8"), "Retry after a failed update check did not recover")
+        print("PASS manual update checks, numeric versions, official pages, redirects, cancellation and retry")
+    }
+
     static func checkAppLanguage() throws {
         let suite = "local.readtext.language-check.\(UUID())"
         guard let preferences = UserDefaults(suiteName: suite) else {
@@ -699,6 +766,15 @@ enum LocalChecks {
         try expect(AppLanguage.saved(in: preferences) == .english, "Switching back to English was not saved")
 
         let resources = URL(fileURLWithPath: "Resources", isDirectory: true)
+        let updates = LocalizedStringResource("Check for Updates…", bundle: .atURL(resources))
+        try expect(AppLanguage.english.text(updates) == "Check for Updates…" &&
+                   AppLanguage.simplifiedChinese.text(updates) == "检查更新…", "Missing update action")
+        let release = LocalizedStringResource("View Release", bundle: .atURL(resources))
+        try expect(AppLanguage.simplifiedChinese.text(release) == "查看发布页面", "Missing release action")
+        let version = "0.1.10"
+        let available = LocalizedStringResource("Read Text \(version) is available.", bundle: .atURL(resources))
+        try expect(AppLanguage.english.text(available) == "Read Text 0.1.10 is available." &&
+                   AppLanguage.simplifiedChinese.text(available) == "发现新版本 Read Text 0.1.10。", "Incorrect release version")
         let source = "Brave Browser"
         let message = LocalizedStringResource("Source: \(source)", bundle: .atURL(resources))
         let feedback = LocalizedStringResource(describing: ReadError(message))

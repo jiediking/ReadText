@@ -6,6 +6,7 @@ struct MenuPanel: View {
     @ObservedObject var reader: Reader
     let read: () -> Void
     let settings: (SettingsDestination?) -> Void
+    @State private var update = AppUpdate.idle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -67,6 +68,7 @@ struct MenuPanel: View {
                 MP3Panel(reader: reader)
             }
             Divider()
+            updateRow
             HStack {
                 Button(reader.text("Settings"), systemImage: "gearshape") { settings(nil) }
                 Spacer()
@@ -77,6 +79,47 @@ struct MenuPanel: View {
         }
         .padding(16)
         .frame(width: 340)
+    }
+
+    @ViewBuilder
+    private var updateRow: some View {
+        switch update {
+        case .idle:
+            Button(reader.text("Check for Updates…"), systemImage: "arrow.triangle.2.circlepath") {
+                update = .checking
+            }
+            .buttonStyle(.plain)
+        case .checking:
+            HStack {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text(reader.text("Checking for updates…"))
+            }
+            .font(.callout)
+            .task {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                let result = await AppUpdate.check(current: version)
+                if !Task.isCancelled { update = result }
+            }
+        case .upToDate(let current):
+            Label(reader.text("Read Text \(current) is up to date."), systemImage: "checkmark.circle")
+                .font(.callout).foregroundStyle(.secondary)
+        case .available(let current, let latest, let page):
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reader.text("Read Text \(latest) is available.")).font(.callout.weight(.medium))
+                    Text(reader.text("Installed version \(current)")).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Link(reader.text("View Release"), destination: page).fixedSize()
+            }
+        case .failed:
+            HStack {
+                // Keep retry away from the release link in case of a quick second click.
+                Button(reader.text("Check Again")) { update = .checking }.fixedSize()
+                Spacer()
+                Text(reader.text("Could not check for updates.")).font(.callout)
+            }
+        }
     }
 
     private var showsReadingResult: Bool {

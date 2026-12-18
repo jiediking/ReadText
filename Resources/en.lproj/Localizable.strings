@@ -1,5 +1,14 @@
 /* English strings use their source text. This file registers English with the bundle. */
 
+"Check for Updates…" = "Check for Updates…";
+"Checking for updates…" = "Checking for updates…";
+"Read Text %@ is up to date." = "Read Text %@ is up to date.";
+"Read Text %@ is available." = "Read Text %@ is available.";
+"Installed version %@" = "Installed version %@";
+"View Release" = "View Release";
+"Could not check for updates." = "Could not check for updates.";
+"Check Again" = "Check Again";
+
 "Could not verify %@. Stop the old service and check its port." = "Could not verify %@. Stop the old service and check its port.";
 "Model: %@ · %@" = "Model: %@ · %@";
 "%@ · Incomplete" = "%@ · Incomplete";

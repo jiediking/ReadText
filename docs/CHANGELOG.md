@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Choose **Check for Updates…** in the waveform menu to check for a newer stable version. Open the GitHub release page with **View Release**. The app does not check in the background or install updates automatically.
 - The `purge` preview now lists recognized Python installations, partial downloads, service directories and caches. The installer checks for changed files, linked folders and the configured export folder before removal. It preserves unrelated tools and files alongside managed models.
 - The rollback test now checks that the restored interpreter points to the same file even when macOS gives the temporary folder two different paths.
 - Add automated checks for the installer, local services, Swift reading behavior, notices and build provenance. Local Swift checks render audio offline without opening a sound device.

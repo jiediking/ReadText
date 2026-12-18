@@ -641,9 +641,9 @@ enum LocalServiceChecks {
     }
 }
 
-private final class ServiceFixture: URLProtocol, @unchecked Sendable {
+final class ServiceFixture: URLProtocol, @unchecked Sendable {
     enum Response {
-        case reply(Int, Data), failure(URLError.Code), pending
+        case reply(Int, Data), failure(URLError.Code), pending, redirect
     }
 
     private static let lock = NSLock()
@@ -674,6 +674,14 @@ private final class ServiceFixture: URLProtocol, @unchecked Sendable {
             return Self.handler
         }
         switch respond(request) {
+        case .redirect:
+            let target = URL(string: "https://example.invalid/other")!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: nil,
+                                           headerFields: ["Location": target.absoluteString])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+            // Deliver the original response when the delegate declines the redirect.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         case let .reply(status, data):
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

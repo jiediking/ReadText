@@ -91,6 +91,13 @@
 "Start reading again from the beginning of the selection." = "从刚才选区的开头重新朗读。";
 "Settings" = "设置";
 "Settings…" = "设置…";
+"Check for Updates…" = "检查更新…";
+"Checking for updates…" = "正在检查更新…";
+"Read Text %@ is up to date." = "Read Text %@ 暂无可用更新。";
+"Read Text %@ is available." = "发现新版本 Read Text %@。";
+"Installed version %@" = "当前版本 %@";
+"View Release" = "查看发布页面";
+"Could not check for updates." = "暂时无法检查更新。";
 "Quit Read Text" = "退出 Read Text";
 "Source: %@" = "来源：%@";
 "Stop" = "停止";

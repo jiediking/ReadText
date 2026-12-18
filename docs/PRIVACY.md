@@ -16,9 +16,10 @@ To revoke access, turn off Read Text in **System Settings → Privacy & Security
 
 ## Where your text goes
 
-- **OpenAI** receives the processed text, voice settings, and reading instructions when you use it to read. A preview sends sample text. The app may connect ahead of time. Check the selected service before reading sensitive material. See [OpenAI API data controls](https://platform.openai.com/docs/guides/your-data).
+- **OpenAI** receives the processed text, voice settings, and reading instructions when you use it to read. A preview sends sample text. With OpenAI selected, opening the waveform menu may prepare a connection without sending selected text. Check the selected service before reading sensitive material. See [OpenAI API data controls](https://platform.openai.com/docs/guides/your-data).
 - **MLX Audio and Voicebox** receive the text on your Mac. Neither needs an OpenAI key. With automatic service management on, Read Text may send a fixed greeting to the selected local model to prepare it. This step reads no selection and discards the audio. If a local service fails, the app keeps your text local. Switching services clears the previous service’s retry content.
 - **Download sources** include GitHub, PyPI, and Hugging Face. Installation and model management require network access. Model searches may send search terms, model names, or repository identifiers. Third-party components may download resources as needed, even with a local service selected.
+- **Check for Updates…** contacts GitHub for the latest stable release only when you choose it. GitHub receives normal request information such as your IP address and HTTP headers. The app compares versions locally. The check sends no selected text, audio, voice settings, cookies or OpenAI key. Closing the menu cancels a pending check. Choosing **View Release** opens the official release page in your browser, where your usual GitHub sign-in and cookies may apply.
 
 ## What stays on your Mac
 

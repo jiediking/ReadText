@@ -21,7 +21,9 @@ Open **Read Text** from **Applications**. This build has not been notarized by A
 <details>
 <summary><strong>Upgrading and uninstalling</strong></summary>
 
-An upgrade closes and reopens the installed app if it was running. Save unfinished audio first. There is no background update service. Only the system Applications folder and the older `~/Applications` location are managed. Quit other copies first.
+In builds from the current source, choose **Check for Updates…** from the waveform menu to check GitHub for a newer stable app version. The v0.1.8 DMG predates this feature. Installer-only changes don’t count. If an update is available, choose **View Release** to open the official GitHub release page. The app never checks in the background or installs updates automatically.
+
+An upgrade closes and reopens the installed app if it was running. Save unfinished audio first. The installer manages only the system Applications folder and the older `~/Applications` location. Quit other copies first.
 
 **Uninstall the app only.** Keep your settings, Keychain entry, speech runtimes, models and voices for reinstallation.
 
