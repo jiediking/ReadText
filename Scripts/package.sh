@@ -75,8 +75,7 @@ sed -e "s/^digest=.*/digest='$sha'/" -e "s/^version=.*/version='$version'/" -e "
 chmod 755 "$stage/install.sh"
 if [[ "$mode" == candidate ]]; then
   # Only the local DMG fixture may install this test identity.
-  sed -i '' -e "s/== local.readtext.mac ]]/== local.readtext.mac.candidate$build ]]/" \
-    -e 's/^    0) ;;$/    0) fail "Use the candidate DMG with --dmg." ;;/' "$stage/install.sh"
+  sed -i '' -e "s/^bundle_id=.*/bundle_id='local.readtext.mac.candidate$build'/" "$stage/install.sh"
 fi
 mv "$stage/$name" "$stage/install.sh" "$record" "$out/"
 cd "$out"

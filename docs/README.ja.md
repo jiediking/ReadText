@@ -10,13 +10,32 @@ Mac でテキストを選択し、<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 **[DMG をダウンロード（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** して開き、**Read Text** を「アプリケーション」フォルダにドラッグします。
 
-**ターミナルからインストール** · 次のコマンドで最新版をインストールできます。[インストーラ](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)は DMG をダウンロードし、チェックサムとアプリの署名を検証してから、Read Text を `/Applications` にコピーします。
+**ターミナルからインストール・更新** · 同じコマンドをもう一度実行すると更新できます。最新ビルドなら DMG のダウンロードを省略します。[インストーラ](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)は DMG をダウンロードし、チェックサムとアプリの署名を検証してから、Read Text を `/Applications` にコピーします。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
 ```
 
 「アプリケーション」から **Read Text** を開きます。このバージョンは Apple の公証を受けていません。macOS のセキュリティに関するメッセージを確認してください。
+
+<details>
+<summary><strong>更新とアンインストール</strong></summary>
+
+必要な音声を保存してから更新してください。起動中のアプリは更新時に終了し、更新後に再び開きます。更新の確認はコマンドの実行時だけです。対象はシステムの「アプリケーション」と旧版の `~/Applications` です。別の場所にあるコピーは先に終了してください。
+
+**アプリだけを削除**します。設定、キーチェーン項目、音声の実行環境、モデル、音声は再インストール時に使えます。
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
+```
+
+**アプリと管理データを削除**します。対象のパスと容量の目安を確認し、ターミナルで `PURGE` と入力してください。通常のアンインストール後でも実行できます。現在のアカウントの設定、ローカルに保存した OpenAI キー、管理対象の実行環境、キャッシュ、音声、MLX Audio と Voicebox の共有モデルも削除されます。別のコピーで使用中の場合はキャンセルしてください。書き出した MP3 と外部のモデルフォルダは残ります。アクセシビリティの許可はシステム設定で別途削除できます。
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge
+```
+
+</details>
 
 ![再生イメージ。読み上げ中の単語がオレンジ色でハイライトされ、メニューバーの波形の下にミニプレーヤーが表示されています](reading.svg)
 

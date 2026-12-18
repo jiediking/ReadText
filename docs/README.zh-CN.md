@@ -10,13 +10,32 @@
 
 **[下载 DMG（v0.1.8）](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
 
-**终端安装** · 运行以下命令安装最新版。[安装脚本](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)会自动下载 DMG，核对校验值和应用签名，再将 Read Text 安装到 `/Applications`。
+**终端安装或升级** · 再次运行同一条命令即可升级。已是最新构建时会跳过 DMG 下载。[安装脚本](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)会自动下载 DMG，核对校验值和应用签名，再将 Read Text 安装到 `/Applications`。
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
 ```
 
 安装后，从「应用程序」打开 **Read Text**。此版本尚未经 Apple 公证，请留意 macOS 的安全提示。
+
+<details>
+<summary><strong>升级与卸载</strong></summary>
+
+升级前请保存需要的录音。如果应用正在运行，脚本会先退出，升级后重新打开。只有运行命令时才会检查更新。脚本只管理系统「应用程序」和旧版的 `~/Applications`，请先退出其他位置的副本。
+
+**普通卸载**只移除应用，保留设置、钥匙串条目、本地运行环境、模型和声线，方便重装。
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
+```
+
+**彻底卸载**会列出路径和预计释放的空间。核对后，在终端输入 `PURGE` 才会删除。普通卸载后也可以运行。此操作会删除当前账户的 Read Text 设置、保存在本机的 OpenAI 密钥、托管的运行环境、缓存、声线和 MLX Audio 与 Voicebox 共用的模型。其他副本仍需使用时请取消。已导出的 MP3 和外部模型目录保留。辅助功能授权可在系统设置中单独移除。
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge
+```
+
+</details>
 
 ![播放示意图，文档中的当前词带有橙色底纹，菜单栏波形下方显示迷你播放器](reading.svg)
 

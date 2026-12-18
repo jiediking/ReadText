@@ -10,13 +10,32 @@ Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 **[Download the DMG (v0.1.8)](https://github.com/jiediking/ReadText/releases/download/v0.1.8/Read-Text-0.1.8-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
 
-**Use Terminal** to install the latest version. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
+**Install or update in Terminal.** Run the same command again to upgrade. If you already have the current build, it skips the DMG download. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
 
 ```sh
 curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash
 ```
 
 Open **Read Text** from **Applications**. This build has not been notarized by Apple. Review any macOS security prompts before continuing.
+
+<details>
+<summary><strong>Upgrading and uninstalling</strong></summary>
+
+An upgrade closes and reopens the installed app if it was running. Save unfinished audio first. There is no background update service. Only the system Applications folder and the older `~/Applications` location are managed. Quit other copies first.
+
+**Uninstall the app only.** Keep your settings, Keychain entry, speech runtimes, models and voices for reinstallation.
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- uninstall
+```
+
+**Remove the app and its managed data.** Review the paths and estimated size, then type `PURGE` in Terminal to confirm. This also works after an ordinary uninstall. It deletes the current account’s Read Text settings, local OpenAI key, managed runtimes, caches, voices and models shared by MLX Audio and Voicebox. Cancel if another copy needs them. Exported MP3s and external model folders stay intact. Remove Accessibility access separately in System Settings.
+
+```sh
+curl -fsSL https://github.com/jiediking/ReadText/releases/latest/download/install.sh | bash -s -- purge
+```
+
+</details>
 
 ![Illustration of a document with an orange word highlight and a mini player below the menu bar waveform](docs/reading.svg)
 

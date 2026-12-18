@@ -16,7 +16,7 @@ Packaging also builds the managed Python socket extension with Xcode and stages 
 
 For an isolated run, copy the candidate app from the image to a writable test folder. Launch its executable with `READTEXT_LOCAL_ROOT` set to an absolute disposable directory. Grant Accessibility only to the test copy when you need selection access. Quit it and remove its temporary permission after testing. Keep production service folders and model caches separate.
 
-The source copy of `install.sh` is a packaging template. It has no release digest or remote download target. Only use a generated installer with its matching local image.
+The source copy of `install.sh` is a packaging template. It refuses to run without the build number and DMG digest supplied at packaging time. Candidate scripts accept only `--dmg FILE`. The release script downloads the exact pinned image by default. Before publishing, run `/bin/bash Tests/distribution.sh` with the release artifacts in `.build/distribution` on an isolated Mac. The test substitutes a temporary Applications folder, app state, preferences, confirmation input and Keychain commands.
 
 ## Check a change
 

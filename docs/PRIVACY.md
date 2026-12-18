@@ -24,7 +24,7 @@ To revoke access, turn off Read Text in **System Settings → Privacy & Security
 
 | Data | Where it lives and how to remove it |
 | --- | --- |
-| OpenAI key | A local, non-syncing Keychain item. Before uninstalling, switch to OpenAI if needed and remove the key under **Settings → Connection & Permissions**. Deleting the local copy leaves the key active with the provider. |
+| OpenAI key | A local, non-syncing Keychain item. An ordinary uninstall keeps this item. Remove it under **Settings → Connection & Permissions** or use the installer’s confirmed `purge` command. Deleting the local copy leaves the key active with the provider. |
 | Reading and retry data | The app keeps the current session’s playback and retry data in memory. You can replay after stopping. Quitting ends the session. |
 | Temporary audio | PCM files in `ReadText-Recordings` in the system temporary directory support replay and export. The app attempts deletion when it releases a recording. After an unexpected exit, the next launch removes only idle recordings owned by the current user that match the expected structure. Protected files may remain, as may files left behind if you never reopen the app. |
 | Saved MP3 files | You choose the destination folder. Delete exports in Finder. Temporary audio cleanup leaves exports intact. |
