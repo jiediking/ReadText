@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 failed() { echo "Distribution check failed at line $1" >&2; exit 1; }
 purge_only=0
 if [[ $# == 1 && "$1" == --purge-only ]]; then
-    # No DMG or app is used. Exercise the source template after app-only removal.
+    # No DMG needed. Use a signed stub before testing removal without an app.
     purge_only=1
     mkdir -p .build
 else
@@ -52,6 +52,15 @@ if grep -F '/Applications' "$script" | grep -vF '$HOME/Applications'; then exit 
 cat > "$HOME/app-state" <<'SH'
 #!/bin/bash
 set -eu
+app="$HOME/System Applications/Read Text.app"
+if [[ -f "$HOME/swap-contents" ]]; then
+    mv "$app/Contents" "$HOME/old-contents"
+    mv "$HOME/replacement.app/Contents" "$app/Contents"
+fi
+if [[ -f "$HOME/swap" ]]; then
+    mv "$app" "$HOME/original.app"
+    mv "$HOME/replacement.app" "$app"
+fi
 if [[ -f "$HOME/change" ]]; then
     models="$HOME/Library/Application Support/Read Text/Local Speech/models"
     mv "$models" "$HOME/old"
@@ -116,7 +125,7 @@ run "$dmg"
 echo 'PASS update'
 before=$(stat -f '%i' "$target")
 # Simulate failure after the replacement was moved into position.
-sed 's/^if ! check_bundle "$target" ||/if true ||/' "$script" > "$stage/failed-check"
+sed 's/^if ! same_app "$target" "$new_id" ||/if true ||/' "$script" > "$stage/failed-check"
 if /bin/bash "$stage/failed-check" --dmg "$dmg" >"$stage/test.log" 2>&1; then exit 1; fi
 grep -q 'Final validation failed' "$stage/test.log"
 [[ "$(stat -f '%i' "$target")" == "$before" ]] || failed "$LINENO"
@@ -202,6 +211,75 @@ rejected() {
     [[ -f "$repo/blobs/weight" && -f "$HOME/key" && -f "$HOME/prefs" ]] || failed "$LINENO"
     [[ -f "$runtime/bin/python3.12" && -f "$tools/python.lock" ]] || failed "$LINENO"
 }
+if [[ "$purge_only" == 1 ]]; then
+    mkdir -p "$target/Contents/MacOS"
+    printf 'int main(void) { return 0; }' | xcrun clang -x c - -o "$target/Contents/MacOS/Read Text"
+    info="$target/Contents/Info.plist"
+    cp Info.plist "$info"
+    plutil -replace CFBundleIdentifier -string local.readtext.mac "$info"
+    plutil -replace CFBundleExecutable -string 'Read Text' "$info"
+    plutil -replace CFBundleShortVersionString -string 1.0.0 "$info"
+    plutil -replace CFBundleVersion -string 2 "$info"
+    codesign -fs - "$target"
+    touch "$stage/unused.dmg"
+    rejected --dmg "$stage/unused.dmg"
+    grep -q 'Refusing a downgrade' "$stage/test.log"
+    plutil -replace CFBundleVersion -string 1 "$info"
+    codesign -fs - "$target"
+    touch "$HOME/reopened"
+    rejected uninstall
+    grep -q 'Quit the other copy' "$stage/test.log"
+    rm "$HOME/reopened"
+    ditto "$target" "$HOME/replacement.app"
+    # Stage the signed stub instead of mounting an image. Exercise the real exit trap.
+    sed -e "s/^version=''/version='1.0.0'/" \
+        -e '/^if \[\[ -n "$image" \]\]; then$/,/^mounted=0$/c\
+ditto "$HOME/replacement.app" "$tmp/$name"
+' "$script" > "$stage/update"
+    if grep -q 'hdiutil attach' "$stage/update"; then exit 1; fi
+    sed '/^placed=1$/a\
+if [[ -f "$HOME/replace-final" ]]; then mv "$target" "$HOME/placed.app"; mkdir "$target"; touch "$target/personal"; fi\
+fail "Simulated final failure"
+' "$stage/update" > "$stage/rollback"
+    before=$(stat -f '%i' "$target")
+    for mode in normal changed; do
+        if [[ "$mode" == changed ]]; then touch "$HOME/replace-final"; fi
+        if /bin/bash "$stage/rollback" --dmg "$stage/unused.dmg" >"$stage/test.log" 2>&1; then exit 1; fi
+        grep -q 'Simulated final failure' "$stage/test.log" || { cat "$stage/test.log"; exit 1; }
+        if [[ "$mode" == changed ]]; then
+            [[ -f "$target/personal" ]] || failed "$LINENO"
+            mv "$target" "$HOME/kept"
+            mv "$HOME/System Applications"/.read-text-install.*/previous.app "$target"
+        fi
+        [[ "$(stat -f '%i' "$target")" == "$before" ]] || failed "$LINENO"
+    done
+    echo 'PASS rollback restores the original or retains both unexpected and previous files'
+    /bin/bash "$stage/update" --dmg "$stage/unused.dmg"
+    [[ -f "$info" && "$(stat -f '%i' "$target")" != "$before" ]] || failed "$LINENO"
+    mv "$target" "$legacy"
+    /bin/bash "$stage/update" --dmg "$stage/unused.dmg"
+    [[ -f "$info" && ! -e "$legacy" && -f "$HOME/kept/personal" ]] || failed "$LINENO"
+    echo 'PASS isolated update and migration'
+    touch "$HOME/swap-contents"
+    rejected uninstall
+    grep -q 'Application changed' "$stage/test.log"
+    [[ -f "$info" ]] || failed "$LINENO"
+    rm "$HOME/swap-contents"
+    mv "$HOME/old-contents" "$HOME/replacement.app/Contents"
+    touch "$HOME/swap"
+    rejected uninstall
+    grep -q 'Application changed' "$stage/test.log"
+    [[ -d "$target" && -d "$HOME/original.app" ]] || failed "$LINENO"
+    mv "$HOME/original.app" "$HOME/replacement.app"
+    echo PURGE > "$HOME/answer"
+    rejected purge
+    grep -q 'Application changed' "$stage/test.log"
+    [[ -d "$target" && -d "$HOME/original.app" ]] || failed "$LINENO"
+    rm "$HOME/swap"
+    /bin/bash "$script" uninstall
+    [[ ! -e "$target" ]] || failed "$LINENO"
+    echo 'PASS refused newer build, another running copy and a swapped app'
+fi
 rejected uninstall --force
 echo no > "$HOME/answer"
 rejected purge

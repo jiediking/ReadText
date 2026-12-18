@@ -36,12 +36,25 @@ if [[ ! -w "$parent" ]]; then use_finder=1; fi
 check_bundle() {
     local app="$1" info="$1/Contents/Info.plist"
     [[ -d "$app" && ! -L "$app" && -f "$info" && ! -L "$info" ]] || return 1
+    [[ ! -L "$app/Contents" && ! -L "$app/Contents/MacOS" ]] || return 1
+    [[ -f "$app/Contents/MacOS/Read Text" && ! -L "$app/Contents/MacOS/Read Text" ]] || return 1
     [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == "$bundle_id" ]] || return 1
     [[ "$(plutil -extract CFBundleExecutable raw "$info")" == 'Read Text' ]] || return 1
     codesign --verify --deep --strict "$app" || return 1
 }
+# Match both the directory and the signed contents, even after a rename.
+app_identity() {
+    local app="$1"
+    stat -f '%d:%i' "$app" "$app/Contents" "$app/Contents/Info.plist" "$app/Contents/MacOS/Read Text" &&
+        cat "$app/Contents/Info.plist" "$app/Contents/MacOS/Read Text" | shasum -a 256
+}
+same_app() {
+    local actual
+    check_bundle "$1" && actual="$(app_identity "$1")" && [[ "$actual" == "$2" ]]
+}
 check_locations() {
     local path
+    identity=''
     installed=''
     current=''
     for path in "$target" "$legacy"; do
@@ -49,10 +62,29 @@ check_locations() {
         [[ -e "$path" ]] || continue
         [[ -z "$installed" ]] || fail 'Resolve duplicate installations before continuing.'
         check_bundle "$path" || fail 'The destination is not a verified Read Text application.'
+        identity="$(app_identity "$path")"
         current="$(plutil -extract CFBundleVersion raw "$path/Contents/Info.plist")"
         [[ "$current" =~ ^[1-9][0-9]{0,8}$ && "$current" -le "$build" ]] || fail 'Refusing a downgrade or unknown version.'
         installed="$path"
     done
+}
+# A second signed copy can have the same path and build after a prompt.
+recheck_locations() {
+    check_locations
+    [[ "$installed" == "$original_app" && "$identity" == "$original_id" ]] ||
+        fail 'Application changed. Stopping.'
+}
+# Rename into a private directory before removing anything. Never copy across
+# volumes or move into an unexpected directory at the destination.
+move_app() {
+    /usr/bin/perl -e 'die "Destination occupied.\n" if -e $ARGV[1] || -l $ARGV[1];
+        rename($ARGV[0], $ARGV[1]) or die "Cannot rename application: $!\n"' "$1" "$2"
+}
+stage_previous() {
+    protect_exports "$installed"
+    same_app "$installed" "$original_id" || fail 'Application changed. Stopping.'
+    move_app "$installed" "$1"
+    same_app "$1" "$original_id" || fail "Application changed. Check $1 for recovery."
 }
 
 # Match the running bundle by path. Never quit a development copy or another user's app.
@@ -295,7 +327,7 @@ confirm_purge() {
     IFS= read -r answer </dev/tty && [[ "$answer" == PURGE ]] || fail 'Purge cancelled. Nothing was removed.'
 }
 recheck_purge() {
-    check_locations
+    recheck_locations
     inspect_data
     [[ "$listing" == "$preview" && "$inventory" == "$approved" ]] || fail 'Removal list changed. Review it again.'
 }
@@ -337,6 +369,8 @@ purge_data() {
 }
 
 check_locations
+original_app="$installed"
+original_id="$identity"
 if [[ "$action" != install ]]; then
     if [[ "$action" == purge ]]; then
         confirm_purge
@@ -349,8 +383,10 @@ if [[ "$action" != install ]]; then
         stop_installed
     fi
     if [[ -n "$installed" ]]; then
-        check_bundle "$installed" || fail 'Application changed. Stopping.'
-        rm -rf -- "$installed"
+        holding="$(mktemp -d "$(dirname "$installed")/.read-text-remove.XXXXXXXX")"
+        trap 'rmdir "$holding" 2>/dev/null || true' EXIT
+        stage_previous "$holding/previous.app"
+        rm -rfx -- "$holding/previous.app"
         printf 'Removed %s\n' "$installed"
     else
         printf 'No installed app found in the Applications folders.\n'
@@ -365,25 +401,39 @@ fi
 stage="$parent"
 if [[ "$use_finder" == 1 ]]; then stage=/private/tmp; fi
 tmp="$(mktemp -d "$stage/.read-text-install.XXXXXXXX")"
+tmp_id="$(stat -f '%d:%i' "$tmp")"
 mount="$tmp/image"
 mounted=0
 completed=0
 placed=0
 cleanup() {
+    if [[ "$(stat -f '%d:%i' "$tmp")" != "$tmp_id" ]]; then
+        printf 'Staging folder changed. Check %s for recovery.\n' "$tmp" >&2
+        return
+    fi
     if [[ "$mounted" == 1 ]]; then
         hdiutil detach "$mount" -quiet || { printf 'Eject %s manually.\n' "$mount" >&2; return; }
     fi
     if [[ "$completed" == 0 ]]; then
-        if [[ "$placed" == 1 && "$use_finder" == 0 ]]; then
-            mv "$target" "$tmp/invalid.app" || { printf 'Check %s for recovery.\n' "$tmp" >&2; return; }
+        if [[ "$placed" == 1 && "$use_finder" == 0 && ( -e "$target" || -L "$target" ) ]]; then
+            if ! same_app "$target" "$new_id" || ! move_app "$target" "$tmp/invalid.app" ||
+               ! same_app "$tmp/invalid.app" "$new_id"; then
+                printf 'Application changed. Check %s for recovery.\n' "$tmp" >&2
+                return
+            fi
         fi
-        if [[ -d "$tmp/previous" ]]; then
-            if [[ ! -e "$installed" && ! -L "$installed" ]]; then mv "$tmp/previous" "$installed"; fi
-            if [[ -d "$tmp/previous" ]]; then printf 'Previous copy retained at %s\n' "$tmp/previous" >&2; return; fi
+        if [[ -e "$tmp/previous.app" || -L "$tmp/previous.app" ]]; then
+            if ! same_app "$tmp/previous.app" "$original_id" || ! move_app "$tmp/previous.app" "$installed"; then
+                printf 'Previous copy retained at %s\n' "$tmp/previous.app" >&2
+                return
+            fi
         fi
-        if [[ "$was_running" == 1 && -d "$installed" ]]; then /usr/bin/open "$installed" || true; fi
+        if [[ "$was_running" == 1 ]] && same_app "$installed" "$original_id"; then /usr/bin/open "$installed" || true; fi
+    elif [[ -n "$original_app" ]] && ! same_app "$tmp/previous.app" "$original_id"; then
+        printf 'Backup changed. Check %s for recovery.\n' "$tmp" >&2
+        return
     fi
-    rm -rf -- "$tmp"
+    rm -rfx -- "$tmp"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
@@ -409,10 +459,10 @@ mounted=0
 check_bundle "$tmp/$name" || fail 'Copy failed verification.'
 info="$tmp/$name/Contents/Info.plist"
 [[ "$(plutil -extract CFBundleVersion raw "$info")" == "$build" && "$(plutil -extract CFBundleShortVersionString raw "$info")" == "$version" ]] || fail 'Wrong version.'
-check_locations
+recheck_locations
 stop_installed
 if [[ "$use_finder" == 1 ]]; then
-    [[ ! -e "$target" ]] || fail 'Update this installation in Finder.'
+    [[ ! -e "$target" && ! -L "$target" ]] || fail 'Update this installation in Finder.'
     /usr/bin/osascript - "$tmp/$name" "$parent" <<'APPLESCRIPT' || fail 'Finder did not install the app. The previous copy is unchanged.'
 on run args
     set sourceApp to POSIX file (item 1 of args) as alias
@@ -421,19 +471,29 @@ on run args
 end run
 APPLESCRIPT
 else
-    if [[ -d "$target" ]]; then mv "$target" "$tmp/previous"; fi
+    if [[ "$installed" == "$target" ]]; then
+        stage_previous "$tmp/previous.app"
+    fi
     [[ ! -e "$target" && ! -L "$target" ]] || fail 'Destination changed during installation.'
-    mv "$tmp/$name" "$target"
+    new_id="$(app_identity "$tmp/$name")"
+    move_app "$tmp/$name" "$target"
 fi
 placed=1
-if ! check_bundle "$target" || [[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" != "$build" ]]; then
+if [[ "$use_finder" == 1 ]]; then
+    # Finder copies files to new inodes. Compare the signed executable first.
+    check_bundle "$target" && cmp -s "$tmp/$name/Contents/MacOS/Read Text" "$target/Contents/MacOS/Read Text" ||
+        fail 'Finder copy differs from the verified app.'
+    new_id="$(app_identity "$target")"
+fi
+if ! same_app "$target" "$new_id" || [[ "$(plutil -extract CFBundleVersion raw "$target/Contents/Info.plist")" != "$build" ]]; then
     fail 'Final validation failed. Do not open the new copy.'
 fi
 if [[ "$installed" == "$legacy" ]]; then
-    mv "$legacy" "$tmp/previous"
+    stage_previous "$tmp/previous.app"
     printf 'Migrated the personal application. Settings and models remain in your account.\n'
 fi
 if [[ "$was_running" == 1 ]]; then /usr/bin/open "$target" || fail 'Could not reopen Read Text.'; fi
+same_app "$target" "$new_id" || fail 'Application changed after installation.'
 completed=1
 printf 'Installed Read Text %s at %s\nThis build is not notarized by Apple. Review macOS prompts.\n' "$version" "$target"
 }
