@@ -10,12 +10,19 @@ enum LocalChecks {
         if CommandLine.arguments == [CommandLine.arguments[0], "--local-only"] {
             SpeechPlayer.useOfflineRendering = true
             do {
+                // Reader creates a Voicebox client even for cloud fixtures. Keep its pairing lookup isolated.
+                let root = (LocalRuntime.isolatedRoot ?? FileManager.default.temporaryDirectory)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                guard setenv("READTEXT_LOCAL_ROOT", root.path, 1) == 0, LocalModelLibrary.supportRoot == root else {
+                    throw ReadError("Could not isolate local speech checks")
+                }
                 try checkOfflineAudio()
                 try await LocalServiceChecks.run()
                 try await LocalServiceChecks.checkSpeechPreflight()
                 try await LocalServiceChecks.checkStreamCompletion()
                 try await LocalServiceChecks.checkSharedModelDeletion()
                 try await checkReadingBasics()
+                await ReadingChecks.runPrivacyChecks()
             } catch { print("FAIL \(error.localizedDescription)"); exit(1) }
             return
         }

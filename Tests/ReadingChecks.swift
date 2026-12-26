@@ -4,8 +4,23 @@ import Foundation
 
 @MainActor
 enum ReadingChecks {
+    private typealias Check = (String, @MainActor () async throws -> Void)
+
+    // These checks use synthetic audio and never wait for the hardware playback clock.
+    private static let privacyChecks: [Check] = [
+        ("revocation stops active selection audio and discards late packets", checkActiveRevocation),
+        ("permission loss blocks first send, next segment and retry, preserving sealed audio", checkRevocation),
+        ("cloud configuration changes prevent stale text requests", checkCloudInvalidation),
+        ("provider changes isolate pending text and keep sealed audio", LocalServiceChecks.checkProviderSwitch),
+        ("first use and local restarts never request an OpenAI key", checkLocalSpeechSetup)
+    ]
+
+    static func runPrivacyChecks() async {
+        await run(privacyChecks)
+    }
+
     static func run() async {
-        var checks: [(String, () async throws -> Void)] = [
+        var checks: [Check] = [
             ("preparing local output neither starts the playhead nor survives cancellation", checkPreparedOutput),
             ("Voicebox highlight lead holds the playhead and respects the startup budget", checkVoiceboxHighlightLead),
             ("playback clock after a buffer underrun", checkBufferUnderrun),
@@ -18,9 +33,6 @@ enum ReadingChecks {
             ("stop and replay the same complete audio", checkStopRetainsReplay),
             ("cached playback ends any active preview", checkPreviewExclusivity),
             ("MP3 receipts belong to the reading that was saved", checkExportOwnership),
-            ("revocation stops active selection audio and discards late packets", checkActiveRevocation),
-            ("permission loss blocks first send, next segment and retry, preserving sealed audio", checkRevocation),
-            ("cloud configuration changes prevent stale text requests", checkCloudInvalidation),
             ("retry an incomplete response from the first segment", { try await checkResponseRetry(status: "incomplete") }),
             ("retry a temporary server failure from the first segment", { try await checkResponseRetry(status: "failed") }),
             ("interrupting segment 13 retries the entire long document once", checkLongRetry),
@@ -29,8 +41,6 @@ enum ReadingChecks {
             ("OpenAI menu reflects credentials without starting a local service", checkOpenAIMenu),
             ("setup preview offers a key change after authentication fails", checkSetupPreviewRecovery),
             ("speech configuration failures direct the user to the right setting", checkConfigurationNotices),
-            ("provider changes isolate pending text and keep sealed audio", LocalServiceChecks.checkProviderSwitch),
-            ("first use and local restarts never request an OpenAI key", checkLocalSpeechSetup),
             ("local services recognize healthy responses before loading a model", checkLocalServiceHealth),
             ("local speech checks the configured service before sending text", LocalServiceChecks.checkSpeechPreflight),
             ("shared model deletion respects both services", LocalServiceChecks.checkSharedModelDeletion)
@@ -46,6 +56,14 @@ enum ReadingChecks {
         if ProcessInfo.processInfo.environment["READTEXT_VOICEBOX_MODEL_CHECK"] == "1", LocalRuntime.isolatedRoot != nil {
             checks.append(("Voicebox filters its current catalog and resolves preset voices", checkVoiceboxCatalog))
         }
+        await run(privacyChecks + checks)
+    }
+
+    private static func run(_ checks: [Check]) async {
+        // A previous test run may have left a local provider selected.
+        let defaults = UserDefaults.standard
+        let saved = ["speechSource", "completedSetup"].map { ($0, defaults.object(forKey: $0)) }
+        defaults.set(SpeechSource.openAI.rawValue, forKey: "speechSource")
         var failed = false
         for (name, check) in checks {
             do {
@@ -56,6 +74,7 @@ enum ReadingChecks {
                 print("FAIL \(name): \(error.localizedDescription)")
             }
         }
+        for (key, value) in saved { defaults.set(value, forKey: key) }
         if failed { exit(EXIT_FAILURE) }
     }
 
@@ -484,11 +503,14 @@ enum ReadingChecks {
                 catch is CancellationError { lateRejected = true }
                 available = true
             }
-        }, selectionAuthorized: { granted })
+        }, readKey: { "fixture" }, selectionAuthorized: { granted })
         defer { resume?.resume(); reader.tearDown() }
+        reader.refreshKey()
         reader.refreshSelectionPermission()
         reader.start(.init(text: "In progress.", sourceName: "Test"), key: "fixture")
         try await waitFor("No first packet") { resume != nil }
+        try LocalChecks.expect(reader.busy && reader.player.hasAudio && !reader.canSave,
+                               "Expected an unfinished recording before revocation")
         granted = false
         reader.refreshSelectionPermission()
         granted = true
@@ -496,7 +518,7 @@ enum ReadingChecks {
         resume?.resume()
         resume = nil
         try await waitFor("No late packet") { available }
-        try LocalChecks.expect(lateRejected && !reader.busy && reader.excerpt.isEmpty &&
+        try LocalChecks.expect(lateRejected && !reader.busy && reader.excerpt.isEmpty && reader.sourceName == nil &&
                                !reader.canRetryReading && !reader.canReplay && !reader.player.hasAudio,
                                "An interrupted request survived revoked access")
     }
@@ -526,9 +548,11 @@ enum ReadingChecks {
         granted = true
         revoke = true
         let passage = String(repeating: "One sentence. ", count: 50)
+        let segments = ReadingText.segments(passage)
+        try LocalChecks.expect(segments.count > 1, "Revocation fixture needs a second segment")
         select(passage)
         try await waitFor("Continued after losing permission") { !reader.busy }
-        try LocalChecks.expect(sent == [ReadingText.segments(passage)[0]] && !reader.canRetryReading && !reader.canSave,
+        try LocalChecks.expect(sent == [segments[0]] && !reader.canRetryReading && !reader.canSave,
                                "Sent another segment or retained incomplete audio")
         granted = true
         fail = true
@@ -541,7 +565,9 @@ enum ReadingChecks {
         reader.refreshSelectionPermission()
         reader.retryReading()
         try await waitFor("Retry did not finish") { !reader.busy }
-        try LocalChecks.expect(sent.count == 2 && !reader.canRetryReading, "Retry survived revoke or regrant")
+        try LocalChecks.expect(sent == [segments[0], "Failed."] && !reader.canRetryReading &&
+                               reader.excerpt.isEmpty && reader.sourceName == nil,
+                               "Retry survived revoke or regrant")
         fail = false
         select("Complete.")
         try await waitFor("Fixture did not finish") { reader.canSave }
@@ -564,13 +590,17 @@ enum ReadingChecks {
                 try onAudio(Data(count: 9600))
                 reader.model = "fixture-next"
             }
-        })
+        }, readKey: { "fixture" })
         defer { reader.tearDown(); reader = nil }
+        reader.refreshKey()
+        reader.model = "fixture-initial"
         reader.start(.init(text: "Do not send.", sourceName: "Test"), key: "fixture")
         reader.model = "fixture-current"
         try await waitFor("Configuration change did not cancel pending read") { !reader.busy }
         try LocalChecks.expect(requests == 0 && !reader.canSave, "Old configuration submitted a new reading")
-        reader.start(.init(text: String(repeating: "one sentence. ", count: 40), sourceName: "Test"), key: "fixture")
+        let passage = String(repeating: "one sentence. ", count: 40)
+        try LocalChecks.expect(ReadingText.segments(passage).count > 1, "Configuration fixture needs a second segment")
+        reader.start(.init(text: passage, sourceName: "Test"), key: "fixture")
         try await waitFor("Old request stayed active") { !reader.busy }
         try LocalChecks.expect(requests == 1 && !reader.canSave && !reader.canRetryReading,
                                "A subsequent segment used an invalidated cloud configuration")
@@ -772,6 +802,7 @@ enum ReadingChecks {
                    voiceboxModels: LocalModelLibrary(provider: .voicebox, port: 1))
         }
         let fresh = makeReader()
+        defer { fresh.tearDown() }
         fresh.restoreSpeechSetup()
         try LocalChecks.expect(fresh.needsSpeechSourceChoice && fresh.setupStep == nil && reads == 0,
                                "First launch requested a key before the user chose a speech source")
@@ -780,6 +811,7 @@ enum ReadingChecks {
         for provider in LocalSpeechProvider.allCases {
             fresh.selectProvider(.local, local: provider)
             let reopened = makeReader()
+            defer { reopened.tearDown() }
             reopened.restoreSpeechSetup()
             try LocalChecks.expect(reopened.hasSpeechSource && reopened.localProvider == provider &&
                                    reopened.setupStep != .connection && reads == 0,
@@ -792,6 +824,7 @@ enum ReadingChecks {
         defaults.removeObject(forKey: "speechSource")
         defaults.set(true, forKey: "completedSetup")
         let established = makeReader()
+        defer { established.tearDown() }
         established.restoreSpeechSetup()
         try LocalChecks.expect(established.speechSource == .openAI && !established.needsSpeechSourceChoice && reads == 2,
                                "An existing OpenAI setup was treated as a fresh install")

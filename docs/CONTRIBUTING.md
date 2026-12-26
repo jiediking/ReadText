@@ -43,7 +43,9 @@ The `--purge-only` test uses a temporary home, simulated app state, preferences,
 
 The candidate test requires a local image and skips the current-build shortcut and full uninstall tests. Run the full distribution test with the release image before publishing.
 
-The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering and exercises localization, selection, segmentation, highlight timing and response handling with fixtures. Live speech, device recovery and FFmpeg export checks run separately. CI also sets `READTEXT_LOCAL_ROOT` to a disposable folder on the runner. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
+The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering and fixtures to test localization, selection, segmentation, highlight timing and response handling. It also simulates permission loss, retries and service or configuration changes, and checks that local setup never asks for an OpenAI key. Each run uses a fresh path under `READTEXT_LOCAL_ROOT` or the system temporary directory for service pairing files.
+
+Live speech, device recovery and FFmpeg export checks run separately. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
 
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 

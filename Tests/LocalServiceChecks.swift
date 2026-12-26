@@ -1227,16 +1227,22 @@ extension LocalServiceChecks {
             }
         }
         var probes: [LocalSpeechProvider] = []
+        var completedProbes = 0
         var requests: [String] = []
         var ready = false, finish = false
         let manager = LocalServiceManager(probe: { provider, _ in
             probes.append(provider)
             while !ready && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            completedProbes += 1
             return .connected
         }, installed: { _ in false }, launch: { _, _, _ in throw LocalSpeechError.startFailed })
         let library = LocalModelLibrary(provider: .voicebox, port: 48108, configuration: ServiceFixture.configuration())
-        let reader = Reader(readKey: { nil }, voiceboxModels: library, localServices: manager)
+        let reader = Reader(makeSpeech: { _, _ in
+            StubSpeech { text, _ in requests.append("Cloud: \(text)") }
+        }, readKey: { "fixture" }, voiceboxModels: library, localServices: manager)
         defer { reader.tearDown() }
+        // Keep the destination usable without prewarming a real cloud connection.
+        reader.model = "fixture-cloud"
         reader.makeLocalSpeech = { _, _, _ in
             StubSpeech { text, audio in
                 requests.append(text)
@@ -1267,9 +1273,10 @@ extension LocalServiceChecks {
         guard let recording = reader.player.recording else { throw ReadError("Missing provider test audio") }
         reader.replayFromStart()
         reader.togglePause()
-        let position = reader.player.elapsed
+        // Offline playback has no advancing clock. A reset to zero must still fail this check.
+        reader.seek(to: 0.25)
         reader.selectProvider(.openAI)
-        try LocalChecks.expect(reader.paused && reader.player.elapsed == position && reader.player.recording === recording &&
+        try LocalChecks.expect(reader.paused && reader.player.elapsed == 0.25 && reader.player.recording === recording &&
                                reader.canSave && reader.speechSource == .openAI, "Switch lost paused audio or the export")
         reader.replayFromStart()
         ready = false
@@ -1279,8 +1286,9 @@ extension LocalServiceChecks {
         try await wait { probes.count == 2 }
         reader.selectProvider(.openAI)
         ready = true
-        try await Task.sleep(for: .milliseconds(50))
-        try LocalChecks.expect(!reader.preparingReading && requests == ["Latest."] && reader.canSave &&
+        try await wait { completedProbes == 2 }
+        try LocalChecks.expect(reader.speechSource == .openAI && reader.hasKey &&
+                               !reader.preparingReading && requests == ["Latest."] && reader.canSave &&
                                reader.player.recording === recording, "Switching forwarded old text or replaced its recording")
         reader.stop(keepingCompleteAudio: true)
         defaults.set("kokoro:removed", forKey: "voiceboxSpeechVoice")
