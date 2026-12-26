@@ -58,7 +58,7 @@ CI tests the clients with synthetic credentials and simulated responses. For man
 
 Run these scripts with `python3.12 -IB`. The first two launch offline children under macOS `sandbox-exec` with writes confined to the test tree and outbound IP connections limited to the selected loopback port. Apply the same isolation when starting a separate pair. Leave live services and their ports alone.
 
-For Swift speech checks, run **one service at a time** to limit memory pressure. Start a dedicated manual service without `READTEXT_CONTROL_OWNER` on a free test port. Use 28582 for MLX Audio or 28583 for Voicebox. Set `ROOT` to the absolute disposable root. Stop the test service before starting the other one.
+For Swift speech checks, run **one service at a time** to limit memory pressure. Start a dedicated manual service in the same offline sandbox described above, without `READTEXT_CONTROL_OWNER`. Use 28582 for MLX Audio or 28583 for Voicebox. If the port is busy, stop the check and leave the listener alone. Set `ROOT` to the absolute disposable root. Stop the test service before starting the other one.
 
 ```sh
 # Use voicebox instead of mlx for the Voicebox run.
@@ -66,6 +66,10 @@ READTEXT_LOCAL_ROOT="$ROOT" READTEXT_PAIRED_CHECK=1 READTEXT_PAIRED_SPEECH=mlx /
 ```
 
 The script verifies the runtime and listener before launching the client in a sandbox. With Qwen and Serena, it checks two complete streams for sustained signal in memory without playback or export. It cannot assess pronunciation. To test wrong-port rejection, run both isolated services under the same root and omit `READTEXT_PAIRED_SPEECH`. Setting it to `1` also synthesizes on both services and can keep both models in memory. Avoid concurrent readings and stop the test services if memory pressure rises.
+
+For Japanese, replace `mlx` in the command above with `mlx-ja` or `voicebox-ja` for the corresponding single test service. The client requires Qwen 0.6B and the Japanese Ono Anna preset. It synthesizes three fixed passages once each, in memory, without playback or export. It reports first-packet latency, duration, active signal and the longest quiet interval in complete 20 ms windows. Each passage must have at least two seconds of active signal covering at least a third of its duration.
+
+These are signal checks only. They cannot verify spoken content or pronunciation. The offline Japanese sentence test supplies a known boundary and simulated timestamps to check text ranges and seeking. Neither test measures live highlight accuracy, transcribes speech or installs macOS language resources.
 
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 

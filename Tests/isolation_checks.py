@@ -140,19 +140,37 @@ class Isolation(unittest.TestCase):
             self.assertEqual(list(self.root.iterdir()), [self.marker])
 
     def test_one_model_at_a_time(self):
-        with (patch.object(integration, "check_listener") as listener, patch.object(integration, "check_installed"),
+        with (patch.object(integration, "check_listener") as listener, patch.object(integration, "check_installed") as installed,
               patch.object(integration, "pairing", return_value={"pin": b"test"}), patch("subprocess.run") as launch):
-            with self.assertRaises(ValueError):
-                integration.main(self.root, 28582, 28583, swift_speech="unknown")
+            for invalid in ("unknown", "1-ja", "0-ja", "mlx-ja-ja"):
+                with self.assertRaises(ValueError):
+                    integration.main(self.root, 28582, 28583, swift_speech=invalid)
             listener.assert_not_called()
             launch.assert_not_called()
             for name, port, other in (("mlx", 28582, 28583), ("voicebox", 28583, 28582)):
-                integration.main(self.root, 28582, 28583, swift_speech=name)
-                listener.assert_called_once_with(self.root/name/"v2", port)
-                command = launch.call_args.args[0]
-                self.assertEqual(command[-2:], ["--paired-client", str(port)])
-                self.assertNotIn(f"localhost:{other}", command[command.index("-p") + 1])
-                listener.reset_mock()
+                for mode in (name, name+"-ja"):
+                    integration.main(self.root, 28582, 28583, swift_speech=mode)
+                    listener.assert_called_once_with(self.root/name/"v2", port)
+                    installed.assert_called_once_with(self.root, (name,), TESTS.parent/"Resources/LocalSpeech")
+                    launch.assert_called_once()
+                    command = launch.call_args.args[0]
+                    self.assertEqual(command[0], "/usr/bin/sandbox-exec")
+                    self.assertEqual(command[-2:], ["--paired-client", str(port)])
+                    self.assertIn(f"localhost:{port}", command[command.index("-p") + 1])
+                    self.assertNotIn(f"localhost:{other}", command[command.index("-p") + 1])
+                    env = launch.call_args.kwargs["env"]
+                    self.assertEqual(env["READTEXT_PAIRED_SPEECH"], mode)
+                    self.assertEqual(env["READTEXT_SILENT_QA"], "1")
+                    listener.reset_mock()
+                    installed.reset_mock()
+                    launch.reset_mock()
+
+    def test_paired_mode_cannot_fall_back_to_positional_client(self):
+        args = ["managed_integration.py", str(self.root), "28582", "28583"]
+        with (patch.dict(os.environ, READTEXT_PAIRED_SPEECH="mlx-ja"), patch.object(sys, "argv", args),
+              patch("subprocess.Popen") as launch, self.assertRaisesRegex(SystemExit, "Scripts/check.sh")):
+            runpy.run_path(str(TESTS/"managed_integration.py"), run_name="__main__")
+        launch.assert_not_called()
 
     def test_child_environment(self):
         home = self.root/"scratch"

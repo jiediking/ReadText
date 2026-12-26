@@ -84,19 +84,29 @@ enum LocalChecks {
         }
     }
 
+    private static let japaneseSamples = [
+        "朝の光が水面に揺れています。一羽の白鷺が翼を広げ、飛び立ちます。",
+        "今日は2026年4月15日です。午前9時30分から、Macで新しいアプリを試します。",
+        "「おはようございます」と彼女は言いました。今日はいい天気ですね。少し散歩しませんか？"
+    ]
+
     @MainActor
     private static func checkPairedServices() async throws {
         // The Python launcher checks the whole tree and selected listeners before sandboxing this process.
         let env = ProcessInfo.processInfo.environment
         let speech = env["READTEXT_PAIRED_SPEECH"] ?? "0"
-        let providers = LocalSpeechProvider.allCases.filter { speech == "0" || speech == "1" || speech == $0.launcherArgument }
+        let japanese = speech.hasSuffix("-ja")
+        let providers = LocalSpeechProvider.allCases.filter {
+            speech == "0" || speech == "1" || speech == $0.launcherArgument + (japanese ? "-ja" : "")
+        }
         let ports = providers.map(\.defaultPort)
         guard !providers.isEmpty, env["READTEXT_PAIRED_CHECK"] == "1", env["READTEXT_SILENT_QA"] == "1",
               CommandLine.arguments.dropFirst().elementsEqual(["--paired-client"] + ports.map(String.init)),
               let root = LocalRuntime.isolatedRoot, root.path == root.resolvingSymlinksInPath().path,
               root.path.hasPrefix(URL(filePath: ".build").standardizedFileURL.path + "/"),
-              let home = env["HOME"], LocalRuntime.childEnvironment["HOME"] == home,
-              URL(filePath: home).deletingLastPathComponent().path == root.path,
+              let home = env["HOME"], env["CFFIXED_USER_HOME"] == home, env["TMPDIR"] == home + "/",
+              LocalRuntime.childEnvironment["HOME"] == home,
+              URL(filePath: home).resolvingSymlinksInPath().deletingLastPathComponent().path == root.path,
               let marker = try? FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(".read-text-test").path),
               marker[.type] as? FileAttributeType == .typeRegular, marker[.referenceCount] as? Int == 1 else {
             throw ReadError("Run paired checks with Scripts/check.sh and a marked disposable runtime")
@@ -123,10 +133,15 @@ enum LocalChecks {
             try expect(library.operation == nil && library.failure == nil, "Failed to load \(provider.label) catalog")
             print("PASS \(provider.label) TLS, catalog count \(library.installed.count)")
             guard speech != "0" else { continue }
-            let preset = provider == .mlxAudio ? "serena" : "qwen_custom_voice:serena"
+            let speaker = japanese ? "ono_anna" : "serena"
+            let preset = provider == .mlxAudio ? speaker : "qwen_custom_voice:\(speaker)"
             guard let model = library.model(id), library.repository(for: id) == LocalSpeechModel.qwenID,
                   let voice = model.voices.first(where: { $0.id.lowercased() == preset }) else {
-                throw ReadError("Missing isolated Qwen model or Serena voice")
+                throw ReadError("Missing isolated Qwen model or \(speaker) voice")
+            }
+            if japanese {
+                let language = VoiceLanguage(voice.language ?? "", modelKind: model.kind)
+                try expect(language?.identifier == "ja", "Expected a Japanese Qwen preset")
             }
             try await library.waitForVoicebox(modelID: id)
             readings.append((provider, model, voice))
@@ -137,15 +152,20 @@ enum LocalChecks {
             let start = ContinuousClock.now
             try await client.start(voice: voice.id)
             print("\(provider.label) probe \(start.duration(to: .now))")
-            for attempt in 1...2 {
+            let samples = japanese ? japaneseSamples : Array(repeating: "今天早上，蓝色的邮车经过安静的河岸。", count: 2)
+            for (index, sample) in samples.enumerated() {
                 var audio = PairedAudio()
                 let sent = ContinuousClock.now
-                try await client.speak("今天早上，蓝色的邮车经过安静的河岸。") { pcm in
+                try await client.speak(sample) { pcm in
                     if audio.packets == 0 { print("first packet \(sent.duration(to: .now))") }
                     try audio.append(pcm)
                 }
                 try expect(audio.valid, "Expected streamed, non-silent paired speech")
-                print("PASS \(provider.label) \(attempt), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: .now))")
+                if japanese {
+                    print("Ono Anna: \(audio.activeWindows * 20) ms active, \(audio.longestQuiet * 20) ms longest quiet interval")
+                    try expect(audio.validJapaneseSample, "Insufficient sustained audio for a multi-sentence sample")
+                }
+                print("PASS \(provider.label) \(index + 1), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: .now))")
             }
         }
     }
@@ -168,6 +188,7 @@ enum LocalChecks {
         try await checkBraveTextLayout()
         try checkWrappedWordBounds()
         try checkSentenceHighlights()
+        try checkJapaneseSentences()
         try checkSentenceWashBounds()
         try checkSegmentation()
         try checkResponses()
@@ -340,11 +361,19 @@ enum LocalChecks {
         private let window = Int(SpeechPlayer.sampleRate / 50)
         private var sum = 0.0
         private var squares = 0.0
-        private var activeWindows = 0
+        private var peak = 0.0
+        private(set) var activeWindows = 0
+        private var quiet = 0
+        private(set) var longestQuiet = 0
         private(set) var samples = 0
         private(set) var packets = 0
         var seconds: Double { Double(samples) / SpeechPlayer.sampleRate }
         var valid: Bool { packets > 1 && seconds > 0.2 && activeWindows >= 5 }
+        // Conservative signal floor for these three multi-sentence fixtures only.
+        // Two active seconds, covering at least a third of the received audio.
+        var validJapaneseSample: Bool {
+            valid && activeWindows >= 100 && activeWindows * window * 3 >= samples
+        }
 
         mutating func append(_ pcm: Data) throws {
             guard !pcm.isEmpty, pcm.count.isMultiple(of: 2) else { throw LocalSpeechError.invalidAudio }
@@ -355,17 +384,53 @@ enum LocalChecks {
                     let sample = Double(Int16(littleEndian: raw)) / 32768
                     sum += sample
                     squares += sample * sample
+                    peak = max(peak, abs(sample))
                     samples += 1
                     if samples.isMultiple(of: window) {
                         let mean = sum / Double(window)
-                        // Same normalized standard deviation threshold as voicebox_qwen.py.
-                        if squares / Double(window) - mean * mean > 0.001 * 0.001 { activeWindows += 1 }
+                        // A single loud click in every window can exceed the absolute
+                        // threshold. Require variation above 10% of the peak too.
+                        let variance = squares / Double(window) - mean * mean
+                        if variance > max(0.001 * 0.001, 0.01 * peak * peak) {
+                            activeWindows += 1
+                            quiet = 0
+                        } else {
+                            quiet += 1
+                            longestQuiet = max(longestQuiet, quiet)
+                        }
                         sum = 0
                         squares = 0
+                        peak = 0
                     }
                 }
             }
         }
+    }
+
+    // Simulated anchors test original UTF-16 ranges and seeking, not Japanese transcription.
+    private static func checkJapaneseSentences() throws {
+        let first = "朝の光🌅が揺れます。"
+        let text = first + "一羽の白鷺が飛びます。"
+        let source = text as NSString
+        let second = first.utf16.count
+        let firstRange = NSRange(location: 0, length: second)
+        let secondRange = NSRange(location: second, length: source.length - second)
+        // Supply the boundary so CI doesn't depend on a specific tokenizer revision.
+        let sentences = SentenceRanges(text: text, paragraphEnds: [second])
+        try expect(sentences.ranges == [firstRange, secondRange], "Japanese original ranges changed")
+        let anchors = [TimedWord(range: source.range(of: "朝"), start: 0.2, end: 0.4),
+                       TimedWord(range: source.range(of: "一羽"), start: 3, end: 3.4)]
+        func sentence(_ time: Double, keeping previous: NSRange? = nil) -> NSRange? {
+            sentences.sentence(at: time, segments: [(0, 0)], words: [0: anchors], keeping: previous)
+        }
+        try expect(sentence(0.1) == nil && sentence(0.2) == firstRange && sentence(2.9, keeping: firstRange) == firstRange &&
+                   sentence(3, keeping: firstRange) == secondRange && sentence(1) == firstRange,
+                   "Japanese sentence switch failed with simulated timings")
+        for sample in japaneseSamples {
+            let parts = ReadingText.segments(sample, limit: 20)
+            try expect(parts.count > 1 && parts.joined().utf16.elementsEqual(sample.utf16), "Japanese passage changed")
+        }
+        print("PASS Japanese UTF-16 sentence ranges, simulated anchors and segmentation")
     }
 
     private static func checkPairedAudio() throws {
@@ -387,6 +452,21 @@ enum LocalChecks {
         // Even when every packet is smaller than one analysis window.
         let pieces = stride(from: 0, to: tone.count, by: 300).map { tone[$0..<$0 + 300] }
         try expect(try valid([silence] + pieces), "Rejected speech across packet boundaries")
+        var measured = PairedAudio()
+        for chunk in pieces + [silence, silence] + pieces { try measured.append(chunk) }
+        try expect(measured.longestQuiet == 12 && measured.activeWindows == 25, "Lost a quiet interval across packets")
+        try expect(!measured.validJapaneseSample, "Short burst passed as a full Japanese sample")
+        for _ in 0..<6 {
+            for chunk in pieces { try measured.append(chunk) }
+        }
+        try expect(measured.validJapaneseSample, "Sustained multi-packet signal was rejected")
+        try measured.append(Data(repeating: 0, count: 5 * 48_000))
+        try expect(!measured.validJapaneseSample, "Mostly silent Japanese stream passed")
+        var impulse = Data(repeating: 0, count: 960)
+        impulse[1] = 120
+        var clicks = PairedAudio()
+        for _ in 0..<100 { try clicks.append(impulse) }
+        try expect(!clicks.validJapaneseSample, "Repeated clicks passed as sustained signal")
         print("PASS paired audio rejects silence, DC, low-level noise, clicks and short or unstreamed output")
     }
 

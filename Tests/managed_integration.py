@@ -88,11 +88,12 @@ def check(root, name, port, pair, other):
 def main(raw, mlx_port, voicebox_port, *, swift_speech=None):
     check_ports(mlx_port, voicebox_port)
     ports = {"mlx": mlx_port, "voicebox": voicebox_port}
-    if swift_speech in ports:
+    provider = {"mlx-ja": "mlx", "voicebox-ja": "voicebox"}.get(swift_speech, swift_speech)
+    if provider in ports:
         # The other service need not be running or have a model loaded.
-        ports = {swift_speech: ports[swift_speech]}
+        ports = {provider: ports[provider]}
     elif swift_speech not in (None, "0", "1"):
-        raise ValueError("READTEXT_PAIRED_SPEECH must be 0, 1, mlx or voicebox")
+        raise ValueError("READTEXT_PAIRED_SPEECH must be 0, 1, mlx, voicebox, mlx-ja or voicebox-ja")
     root = test_root(raw)
     for name, port in ports.items():
         check_listener(root/name/"v2", port)
@@ -120,5 +121,7 @@ if __name__=="__main__":
             sys.exit("Swift paired checks require READTEXT_PAIRED_CHECK=1 and READTEXT_LOCAL_ROOT")
         main(os.environ["READTEXT_LOCAL_ROOT"], 28582, 28583,
              swift_speech=os.environ.get("READTEXT_PAIRED_SPEECH", "0"))
+    elif os.environ.get("READTEXT_PAIRED_CHECK") == "1" or os.environ.get("READTEXT_PAIRED_SPEECH", "0") != "0":
+        sys.exit("Use Scripts/check.sh for paired speech. The positional client exercises both services.")
     else:
         main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
