@@ -6,9 +6,9 @@
 
 ## 在 Mac 上安装
 
-**Apple 芯片 · macOS 27 或更高版本** · [发行说明](https://github.com/jiediking/ReadText/releases/tag/v0.1.10) · [SHA-256 校验文件](https://github.com/jiediking/ReadText/releases/download/v0.1.10/SHA256SUMS.txt)
+**Apple 芯片 · macOS 27 或更高版本** · [发行说明](https://github.com/jiediking/ReadText/releases/tag/v0.1.11) · [SHA-256 校验文件](https://github.com/jiediking/ReadText/releases/download/v0.1.11/SHA256SUMS.txt)
 
-**[下载 DMG（v0.1.10）](https://github.com/jiediking/ReadText/releases/download/v0.1.10/Read-Text-0.1.10-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
+**[下载 DMG（v0.1.11）](https://github.com/jiediking/ReadText/releases/download/v0.1.11/Read-Text-0.1.11-macOS-arm64.dmg)**，打开后将 **Read Text** 拖到「应用程序」文件夹。
 
 **终端安装或升级** · 再次运行同一条命令即可升级。已是最新构建时会跳过 DMG 下载。[安装脚本](https://github.com/jiediking/ReadText/releases/latest/download/install.sh)会自动下载 DMG，核对校验值和应用签名，再将 Read Text 安装到 `/Applications`。
 
@@ -123,14 +123,16 @@ Read Text 需要辅助功能权限才能读取选中文字并定位高亮。在�
 
 更新或修复运行环境前，请保留旧版应用并备份自定义声线。安装程序会替换运行环境中的程序文件，请先将保存在这些目录里的 MP3 等个人文件移到别处。
 
-**需要退回旧版应用？** 如果更新运行环境时校验失败，Read Text 会恢复原来的组件。更新成功后，单独换回旧版应用仍会保留新版运行环境。
+**已在使用 Voicebox？** 升级应用会保留现有运行环境。如需安装 v0.1.11 对应的新版依赖，请在「设置 → 朗读」中选择 Voicebox，开启自动管理。等朗读和下载结束后，若出现「更新运行环境…」，点按即可更新。
+
+**需要退回旧版应用？** 如果更新运行环境时校验失败，Read Text 会恢复原来的组件。更新成功后，单独换回旧版应用仍会保留新版运行环境。如果更新 Voicebox 后需要退回 v0.1.10，请按下方步骤使用「修复运行环境」。
 
 1. 等朗读、下载和安装完成后，保存需要的录音，退出所有 Read Text 副本，并停止手动启动的服务。用备份或对应版本的 DMG 恢复旧版应用，再检查辅助功能权限。
 2. 如果服务无法启动，请在「设置 → 朗读」中选中该服务，确认已开启自动管理。若出现「修复运行环境」，点按即可重新安装与该版本应用匹配的组件。修复需要联网，并预留 6 GB 可用空间。请勿执行 `purge` 或覆盖整个 `Local Speech` 文件夹。
 
 在「管理模型…」中可以添加或删除模型。两个服务可以共用同一仓库、同一版本的模型，删除共享文件可能影响两项服务。正式版默认将数据保存在 `~/Library/Application Support/Read Text/Local Speech/`，测试版使用上文提到的独立位置。
 
-使用当前源码构建的版本时，「移除模型…」会检查单个模型文件夹，并将其移到废纸篓。如果文件夹中有多个版本、额外文件或音频导出目录，或者其他应用也在使用该服务，应用可能会停止移除。请将个人文件放在模型缓存之外。
+从 v0.1.11 起，「移除模型…」会检查单个模型文件夹，并将其移到废纸篓。如果文件夹中有多个版本、额外文件或音频导出目录，或者其他应用也在使用该服务，应用可能会停止移除。请将个人文件放在模型缓存之外。
 
 </details>
 

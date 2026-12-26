@@ -6,9 +6,9 @@ Select text on your Mac and press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>
 
 ## Install on Mac
 
-**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.10) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.10/SHA256SUMS.txt)
+**Apple silicon · macOS 27 or later** · [Release notes](https://github.com/jiediking/ReadText/releases/tag/v0.1.11) · [SHA-256 checksums](https://github.com/jiediking/ReadText/releases/download/v0.1.11/SHA256SUMS.txt)
 
-**[Download the DMG (v0.1.10)](https://github.com/jiediking/ReadText/releases/download/v0.1.10/Read-Text-0.1.10-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
+**[Download the DMG (v0.1.11)](https://github.com/jiediking/ReadText/releases/download/v0.1.11/Read-Text-0.1.11-macOS-arm64.dmg)** and open it. Drag **Read Text** to **Applications**.
 
 **Install or update in Terminal.** Run the same command again to upgrade. If you already have the current build, it skips the DMG download. The [installer](https://github.com/jiediking/ReadText/releases/latest/download/install.sh) verifies the DMG checksum and app signature before copying Read Text to `/Applications`.
 
@@ -123,14 +123,16 @@ Switch services from the waveform menu. Automatic management starts only the sel
 
 Before updating or repairing a runtime, keep a copy of the previous app and back up your voices. The installer replaces program files. Move any personal files, including saved MP3s, out of those directories first.
 
-**Going back to an earlier app?** If a runtime update fails verification, Read Text restores the previous components. After a successful update, replacing the app alone leaves the newer runtime in place.
+**Already using Voicebox?** Upgrading the app keeps your existing runtime. To update Voicebox for v0.1.11, select Voicebox in **Settings → Reading** with automatic management on. Wait for reading and downloads to finish, then choose **Update Runtime…** when offered.
+
+**Going back to an earlier app?** If a runtime update fails verification, Read Text restores the previous components. After a successful update, replacing the app alone leaves the newer runtime in place. If you return to v0.1.10 after updating Voicebox, use **Repair Runtime** as described below.
 
 1. Wait for reading, downloads and installation to finish. Save any recordings you need, quit all copies of Read Text and stop any services you started manually. Restore the previous app from your backup or its original DMG and check Accessibility.
 2. If a service won't start, select it in **Settings → Reading** with automatic management on. Choose **Repair Runtime** if offered. This reinstalls the components for that app version and requires internet access and 6 GB of free space. Do not use `purge` or overwrite the entire `Local Speech` folder.
 
 Open **Manage Models…** to add or remove models. Both services can share the same revision from the same repository. Deleting shared files can affect both. The standard app stores local data in `~/Library/Application Support/Read Text/Local Speech/`. The test build uses the separate location described above.
 
-In this source build, **Remove Model…** checks one model folder and moves it to the Trash. Multiple versions, unexpected files, an audio export folder or another app using the service can block removal. Keep personal files outside the model cache.
+Starting with v0.1.11, **Remove Model…** checks one model folder and moves it to the Trash. Multiple versions, unexpected files, an audio export folder or another app using the service can block removal. Keep personal files outside the model cache.
 
 </details>
 
