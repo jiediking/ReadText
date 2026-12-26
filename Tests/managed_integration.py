@@ -88,12 +88,13 @@ def check(root, name, port, pair, other):
 def main(raw, mlx_port, voicebox_port, *, swift_speech=None):
     check_ports(mlx_port, voicebox_port)
     ports = {"mlx": mlx_port, "voicebox": voicebox_port}
-    provider = next((name for name in ports if swift_speech in (name, name+"-ja", name+"-ja-timing")), None)
+    provider = next((name for name in ports if swift_speech in
+                     (name, name+"-ja", name+"-ja-timing", name+"-ja-sentences")), None)
     if provider in ports:
         # The other service need not be running or have a model loaded.
         ports = {provider: ports[provider]}
     elif swift_speech not in (None, "0", "1"):
-        raise ValueError("Expected READTEXT_PAIRED_SPEECH 0, 1, mlx or voicebox with optional -ja or -ja-timing")
+        raise ValueError("Expected READTEXT_PAIRED_SPEECH 0, 1, mlx or voicebox with optional -ja, -ja-timing or -ja-sentences")
     root = test_root(raw)
     for name, port in ports.items():
         check_listener(root/name/"v2", port)
@@ -109,9 +110,9 @@ def main(raw, mlx_port, voicebox_port, *, swift_speech=None):
                        READTEXT_PAIRED_SPEECH=swift_speech)
             prefix = sandbox_command(root, *ports.values())
             # SpeechAnalyzer may stall after the service has already finished streaming.
-            timeout = 300 if swift_speech.endswith("-ja-timing") else None
+            timeout = 300 if swift_speech.endswith(("-ja-timing", "-ja-sentences")) else None
             subprocess.run([*prefix, BUILD/"readtext-check", "--paired-client", *map(str, ports.values())],
-                           cwd=BUILD.parent, env=env, check=True, timeout=timeout)
+                           cwd=BUILD.parent, env=env, stdin=subprocess.DEVNULL, check=True, timeout=timeout)
         return
     check(root, "voicebox", voicebox_port, pairs["voicebox"], pairs["mlx"])
     check(root, "mlx", mlx_port, pairs["mlx"], pairs["voicebox"])

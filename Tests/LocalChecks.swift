@@ -96,10 +96,11 @@ enum LocalChecks {
         let env = ProcessInfo.processInfo.environment
         let speech = env["READTEXT_PAIRED_SPEECH"] ?? "0"
         let timing = speech.hasSuffix("-ja-timing")
-        let japanese = timing || speech.hasSuffix("-ja")
+        let sentences = speech.hasSuffix("-ja-sentences")
+        let japanese = timing || sentences || speech.hasSuffix("-ja")
         let providers = LocalSpeechProvider.allCases.filter {
             let name = $0.launcherArgument
-            return ["0", "1", name, name + "-ja", name + "-ja-timing"].contains(speech)
+            return ["0", "1", name, name + "-ja", name + "-ja-timing", name + "-ja-sentences"].contains(speech)
         }
         let ports = providers.map(\.defaultPort)
         guard !providers.isEmpty, env["READTEXT_PAIRED_CHECK"] == "1", env["READTEXT_SILENT_QA"] == "1",
@@ -113,7 +114,7 @@ enum LocalChecks {
               marker[.type] as? FileAttributeType == .typeRegular, marker[.referenceCount] as? Int == 1 else {
             throw ReadError("Run paired checks with Scripts/check.sh and a marked disposable runtime")
         }
-        if timing { _ = try await JapaneseTimingChecks.transcriber() }
+        if timing || sentences { _ = try await JapaneseTimingChecks.transcriber() }
         for provider in providers {
             let status = await LocalSpeech.probe(provider, port: provider.defaultPort)
             try expect(status == .connected, "Cannot verify \(provider.label)")
@@ -159,13 +160,29 @@ enum LocalChecks {
             for (index, sample) in samples.enumerated() {
                 var audio = PairedAudio()
                 var packets = [JapaneseTimingChecks.Packet]()
+                var playback = JapaneseSentenceChecks.Playback()
+                var energy = SpeechPauses(onsetWindows: 2)
+                var detected: Double?
+                let probe = sentences ? JapaneseSentenceChecks(sample, ranges: SentenceRanges(text: sample).ranges) : nil
+                let (stream, feed) = AsyncStream<Data>.makeStream()
                 let sent = ContinuousClock.now
+                async let trace = probe?.listen(stream, sent: sent)
+                defer { feed.finish() }
                 try await client.speak(sample) { pcm in
-                    if timing { packets.append((.now, pcm)) }
-                    if audio.packets == 0 { print("first packet \(sent.duration(to: .now))") }
+                    let now = ContinuousClock.now
+                    let arrival = sent.duration(to: now) / .seconds(1)
                     try audio.append(pcm)
+                    if timing { packets.append((now, pcm)) }
+                    if sentences {
+                        feed.yield(pcm)
+                        playback.append(bytes: audio.samples * 2, at: arrival)
+                        if detected == nil, audio.onset != nil { detected = sent.duration(to: .now) / .seconds(1) }
+                        if !energy.reachedSpeech { _ = energy.append(pcm) }
+                    }
+                    if audio.packets == 1 { print("first packet \(arrival) seconds") }
                 }
                 let finished = ContinuousClock.now
+                feed.finish()
                 try expect(audio.valid, "Expected streamed, non-silent paired speech")
                 if japanese {
                     print("Ono Anna: \(audio.activeWindows * 20) ms active, \(audio.longestQuiet * 20) ms longest quiet interval")
@@ -173,6 +190,13 @@ enum LocalChecks {
                 }
                 print("PASS \(provider.label) \(index + 1), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: finished))")
                 if timing { try await JapaneseTimingChecks.measure(sample, packets: packets, finished: finished) }
+                if let probe, let result = try await trace {
+                    playback.append(bytes: audio.samples * 2, at: sent.duration(to: finished) / .seconds(1), sealed: true)
+                    print("first energy onset", energy.reachedSpeech ? String(energy.leadingSilence) : "missing")
+                    print("sustained quiet intervals", audio.pauses)
+                    try probe.report(result, playback: playback, duration: audio.seconds, onset: audio.onset,
+                                     detected: detected, quiet: audio.pauses)
+                }
             }
         }
     }
@@ -196,6 +220,7 @@ enum LocalChecks {
         try checkWrappedWordBounds()
         try checkSentenceHighlights()
         try checkJapaneseSentences()
+        try checkJapaneseSentenceTiming()
         try checkSentenceWashBounds()
         try checkSegmentation()
         try checkResponses()
@@ -369,6 +394,14 @@ enum LocalChecks {
         private var sum = 0.0
         private var squares = 0.0
         private var peak = 0.0
+        private var sustained = 0
+        private(set) var onset: Double?
+        private var quietStart: Double?
+        private var completedPauses = [Range<Double>]()
+        var pauses: [Range<Double>] {
+            guard let quietStart else { return completedPauses }
+            return completedPauses + [quietStart..<seconds]
+        }
         private(set) var activeWindows = 0
         private var quiet = 0
         private(set) var longestQuiet = 0
@@ -401,8 +434,21 @@ enum LocalChecks {
                         if variance > max(0.001 * 0.001, 0.01 * peak * peak) {
                             activeWindows += 1
                             quiet = 0
+                            sustained += 1
+                            if sustained == 2 {
+                                let start = Double(samples - 2 * window) / SpeechPlayer.sampleRate
+                                if onset == nil { onset = start }
+                                if let quietStart {
+                                    completedPauses.append(quietStart..<start)
+                                    self.quietStart = nil
+                                }
+                            }
                         } else {
+                            sustained = 0
                             quiet += 1
+                            if quiet == 18, onset != nil, quietStart == nil {
+                                quietStart = Double(samples - quiet * window) / SpeechPlayer.sampleRate
+                            }
                             longestQuiet = max(longestQuiet, quiet)
                         }
                         sum = 0
@@ -460,6 +506,101 @@ enum LocalChecks {
         print("PASS Japanese UTF-16 sentence ranges, simulated anchors and segmentation")
     }
 
+    private static func checkJapaneseSentenceTiming() throws {
+        typealias Probe = JapaneseSentenceChecks
+        func probe(_ parts: String...) -> Probe {
+            var offset = 0
+            let ranges = parts.map { part in
+                defer { offset += part.utf16.count }
+                return NSRange(location: offset, length: part.utf16.count)
+            }
+            return Probe(parts.joined(), ranges: ranges)
+        }
+        func runs(_ pieces: String...) -> [SpeechWordRun] {
+            pieces.enumerated().map { SpeechWordRun(text: $1, start: Double($0), end: Double($0 + 1)) }
+        }
+        let date = probe("🌸今日は15日です。", "「午前９時」からMacで試します。")
+        let spoken = runs("今日は日です。", "午", "前", "9", "時からマックで試します")
+        let next = Probe.Head(range: date.ranges[1], start: 1)
+        try expect(date.following(spoken, duration: 5) == [next] &&
+                   date.opening(offset: 2, time: 1) == nil && date.opening(offset: next.range.location, time: 1) == next,
+                   "Lost a quoted Japanese sentence, width variant or UTF-16 segment boundary")
+        let early = Probe.Head(range: date.ranges[0], start: 1.2)
+        let delayed = [SpeechWordRun(text: "今", start: 2.7, end: 3)]
+        try expect(date.timingConflict(early, runs: delayed, quiet: []) &&
+                   date.timingConflict(next, runs: spoken, quiet: [0.9..<1.5]) &&
+                   date.timingConflict(next, runs: spoken, quiet: [0.9..<2]) &&
+                   date.timingConflict(next, runs: spoken, quiet: [0.9..<2.1]) &&
+                   !date.timingConflict(next, runs: spoken, quiet: [0.5..<1, 2..<2.4]),
+                   "Counted an early sound or a pause inside a timestamp as an accurate start")
+        let first = Probe.Head(range: date.ranges[0], start: 0.55)
+        try expect(!date.timingConflict(first, runs: [.init(text: "今日は", start: 0.4, end: 1)], quiet: []) &&
+                   date.timingConflict(first, runs: [.init(text: "今日は", start: 0.39, end: 1)], quiet: []) &&
+                   date.timingConflict(first, runs: [.init(text: "午前9時", start: 0.55, end: 1)], quiet: []),
+                   "Lost the inclusive 150 ms tolerance or accepted the wrong opening text")
+        let gap = [SpeechWordRun(text: "今日は日です", start: 0, end: 0.3),
+                   SpeechWordRun(text: "。", start: 0.3, end: 1), spoken[1]]
+        try expect(date.timingConflict(next, runs: gap, quiet: [0.3..<0.8]) &&
+                   !date.timingConflict(next, runs: gap, quiet: [0.3..<0.9]),
+                   "Missed a late timestamp after sustained speech resumed between words")
+        let repeated = probe("今日は晴れです。", "今日は雨です。", "今日は雪です。")
+        try expect(repeated.following(runs("今日は晴れです", "今日は雨です", "今日は雪です"), duration: 3)
+            .map(\.start) == [1, 2], "Shared Japanese prefixes did not extend to unique text")
+        let identical = probe("同じです。", "同じです。")
+        try expect(identical.following(runs("同じです", "同じです"), duration: 2).isEmpty &&
+                   repeated.following(runs("今日は晴れです", "今日は雪です"), duration: 2).isEmpty &&
+                   repeated.following(runs("です", "今日は雨です"), duration: 2).isEmpty &&
+                   repeated.following(runs("今日は晴れです", "今日は雪です", "今日は雨です"), duration: 3).isEmpty &&
+                   repeated.following(runs("今日は晴れです", "今日は雪です", "今日は雨です", "今日は雪です"), duration: 4).isEmpty,
+                   "Jumped over a missing Japanese sentence or guessed between duplicates")
+        let bird = probe("揺れています。", "一羽の白鷺が翼を広げます。")
+        let kana = probe("朝です。", "がんばろう。")
+        let unvoiced = probe("明日です。", "かんじます。")
+        try expect(bird.following(runs("揺れています", "湿母の白が翼を広げます"), duration: 2).isEmpty &&
+                   unvoiced.following(runs("明日です", "か", "\u{3099}んじます"), duration: 3).isEmpty &&
+                   kana.following(runs("朝です", "かんばろう"), duration: 2).isEmpty,
+                   "Matched a damaged sentence head or discarded kana voicing")
+        try expect(date.following(runs("今日は日です午", "前9時"), duration: 2).isEmpty &&
+                   date.following(runs("今日は日です", "午前9時と再び", "午前9時"), duration: 3).isEmpty &&
+                   date.following(runs("日", "で", "し"), duration: 3).isEmpty,
+                   "Inferred a head inside a run or from ambiguous repeated characters")
+
+        var playback = Probe.Playback()
+        playback.append(bytes: 2400, at: 0.1)
+        playback.append(bytes: 24000, at: 0.5)
+        playback.append(bytes: 98400, at: 1.5)
+        try expect(playback.expired(at: 4, end: nil) == nil, "A temporary stall ended an unsealed stream")
+        playback.append(bytes: 98400, at: 4, sealed: true)
+        try expect(playback.due(0) == 0.5 && playback.due(0.25) == 0.75 && playback.due(1) == 2 &&
+                   playback.due(2) == 4, "A partial packet, stall or unsealed tail advanced the simulated playhead")
+        try expect(playback.expired(at: 2, end: 1) == true && playback.expired(at: 1.9, end: 1) == false &&
+                   playback.expired(at: 4, end: nil) == nil && playback.expired(at: 4.1, end: nil) == true,
+                   "Guessed a missing boundary or accepted a result after playback ended")
+        var evidence = Probe.Evidence(onset: 0.25)
+        func observe(_ at: Double, _ heads: [Probe.Head], final: Bool = false) {
+            evidence.observe(.init(at: at, heads: heads, end: 2, final: final), playback: playback)
+        }
+        observe(0.8, [next])
+        observe(1.6, [next])
+        try expect(evidence.ready.isEmpty, "Counted a result before its audio arrived")
+        observe(1.8, [next])
+        try expect(evidence.ready.first?.at == 1.8, "Backdated a provisional Japanese match")
+        observe(1.9, [])
+        try expect(evidence.ready.isEmpty && evidence.withdrawn.isEmpty, "Displayed a withdrawn future match")
+        observe(1.92, [next])
+        observe(1.95, [next])
+        observe(2, [])
+        try expect(evidence.withdrawn == [next.range], "Lost a withdrawal exactly at the playback deadline")
+        observe(2.1, [next])
+        observe(2.2, [next])
+        observe(2.3, [.init(range: next.range, start: 1.2)], final: true)
+        try expect(evidence.ready.first?.at == 2.3 && evidence.withdrawn == [next.range],
+                   "Corrected timings concealed an earlier possible wrong highlight")
+        observe(2.4, [.init(range: next.range, start: 0.1)], final: true)
+        try expect(evidence.ready.isEmpty, "A later sentence appeared before the PCM onset")
+        print("PASS Japanese sentence heads, repeated text, streaming revisions and simulated playback")
+    }
+
     private static func checkPairedAudio() throws {
         func valid(_ chunks: [Data]) throws -> Bool {
             var audio = PairedAudio()
@@ -494,6 +635,20 @@ enum LocalChecks {
         var clicks = PairedAudio()
         for _ in 0..<100 { try clicks.append(impulse) }
         try expect(!clicks.validJapaneseSample, "Repeated clicks passed as sustained signal")
+        try clicks.append(dc)
+        try clicks.append(silence)
+        try expect(clicks.onset == nil, "Clicks or DC triggered a sentence opening")
+        var opening = PairedAudio()
+        try opening.append(Data(count: 48_000))
+        try opening.append(tone.prefix(1500))
+        try expect(opening.onset == nil, "Accepted one active window as a sentence opening")
+        try opening.append(tone.dropFirst(1500))
+        try expect(opening.onset == 1, "Lost the first voiced window across packets")
+        try opening.append(Data(count: 24_480))
+        try opening.append(tone.prefix(960))
+        try expect(opening.pauses == [1.26..<1.78], "A single window was counted as resumed speech")
+        try opening.append(tone.dropFirst(960))
+        try expect(opening.pauses == [1.26..<1.76] && opening.onset == 1, "Lost a pause or replaced the first onset")
         print("PASS paired audio rejects silence, DC, low-level noise, clicks and short or unstreamed output")
     }
 

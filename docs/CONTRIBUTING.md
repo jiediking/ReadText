@@ -77,6 +77,12 @@ After synthesis the client feeds the same in-memory audio to SpeechTranscriber t
 
 Each `word` row gives the original UTF-16 offset and length, start and end in audio seconds, when the final range and times became continuously available, and whether the word begins a sentence. Availability is measured in seconds from the start of feeding the analyzer, after setup. These diagnostics do not play audio, evaluate pronunciation or measure the displayed highlight. Coverage and latency vary by system and are excluded from CI.
 
+Use `mlx-ja-sentences` or `voicebox-ja-sentences` for the separate sentence experiment, with the same isolation, installed resource and timeout. It recognizes the three fixed passages as packets arrive. Two consecutive active 20 ms windows provide the opening estimate. Check the first recognized text against the original opening. Later candidates need a unique prefix at a timed run boundary immediately after the previous sentence's ending. Matching stops at a missing, ambiguous or out-of-order boundary. A provisional match needs two consecutive observations.
+
+Each `sentence` row shows the UTF-16 offset and estimated onset in audio seconds. The simulated playback deadline, first observation and readiness are seconds from the request. The estimate includes buffering and stalls. Lag measures availability relative to that estimate. The opening uses signal detection time. Later rows use recognition results.
+
+Review conflicts separately. They include an unconfirmed opening, an opening time discrepancy over 150 ms, a first run entirely inside sustained quiet, or a resumption more than 150 ms from the run start between the previous word's end and this run's end. Quiet intervals require at least 360 ms and never select a sentence. Exclude conflicts, withdrawals at or after the deadline and expired results. A missing or unreliable next boundary leaves expiry unknown until playback ends. A successful stream and a low lag do not establish alignment. The experiment does not draw a highlight or change the app's language routes.
+
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 
 ## Verify a public release

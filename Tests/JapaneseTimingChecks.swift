@@ -39,34 +39,54 @@ enum JapaneseTimingChecks {
         guard let first = packets.first else { throw LocalSpeechError.invalidAudio }
         let duration = Double(packets.reduce(0) { $0 + $1.pcm.count }) / (2 * SpeechPlayer.sampleRate)
         for paced in [true, false] {
-            let transcriber = try await transcriber()
-            let analyzer = SpeechAnalyzer(modules: [transcriber])
-            guard let native = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: SpeechPlayer.sampleRate,
-                                             channels: 1, interleaved: false),
-                  let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: native),
-                  let pcm = AnalysisPCM(source: native, output: format) else { throw LocalSpeechError.invalidAudio }
-            let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
-            let setup = ContinuousClock.now
-            try await analyzer.prepareToAnalyze(in: format)
-            try await analyzer.start(inputSequence: input)
-            print("ja-JP \(paced ? "paced" : "batch") setup \(setup.duration(to: .now))")
-            let start = ContinuousClock.now
-            async let report = collect(transcriber, text: text, start: start, duration: duration)
-            do {
+            try await recognize(paced ? "paced" : "batch") { pcm, feed, start in
                 for packet in packets {
                     if paced { try await Task.sleep(until: start + first.at.duration(to: packet.at), clock: .continuous) }
                     try pcm.yield(packet.pcm, to: feed)
                 }
                 if paced { try await Task.sleep(until: start + first.at.duration(to: finished), clock: .continuous) }
-                try pcm.finish(feed)
-                feed.finish()
-                try await analyzer.finalizeAndFinishThroughEndOfInput()
-                try await report
-            } catch {
-                feed.finish()
-                await analyzer.cancelAndFinishNow()
-                throw error
+            } receive: { transcriber, start in
+                try await collect(transcriber, text: text, start: start, duration: duration)
             }
+        }
+    }
+
+    static func recognize<T>(_ label: String,
+                             send: (AnalysisPCM, AsyncStream<AnalyzerInput>.Continuation, ContinuousClock.Instant) async throws -> Void,
+                             receive: (SpeechTranscriber, ContinuousClock.Instant) async throws -> T) async throws -> T {
+        let transcriber = try await transcriber()
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        guard let native = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: SpeechPlayer.sampleRate,
+                                         channels: 1, interleaved: false),
+              let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: native),
+              let pcm = AnalysisPCM(source: native, output: format) else { throw LocalSpeechError.invalidAudio }
+        let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        let setup = ContinuousClock.now
+        try await analyzer.prepareToAnalyze(in: format)
+        try await analyzer.start(inputSequence: input)
+        print("ja-JP \(label) setup \(setup.duration(to: .now))")
+        let start = ContinuousClock.now
+        async let report = receive(transcriber, start)
+        do {
+            try await send(pcm, feed, start)
+            try Task.checkCancellation()
+            try pcm.finish(feed)
+            feed.finish()
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+            return try await report
+        } catch {
+            feed.finish()
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
+    }
+
+    static func runs(_ result: SpeechTranscriber.Result, keepUntimed: Bool = true) -> [SpeechWordRun] {
+        result.text.runs.compactMap { run in
+            let time = run.audioTimeRange
+            if time == nil && !keepUntimed { return nil }
+            return SpeechWordRun(text: String(result.text[run.range].characters),
+                                 start: time?.start.seconds ?? .nan, end: time?.end.seconds ?? .nan)
         }
     }
 
@@ -94,13 +114,7 @@ enum JapaneseTimingChecks {
         var provisional = 0
         for try await result in transcriber.results {
             try Task.checkCancellation()
-            let runs = result.text.runs.compactMap { run -> SpeechWordRun? in
-                // Missing lexical timings must invalidate a final transcript. Live runs can still change.
-                let time = run.audioTimeRange
-                if time == nil && !result.isFinal { return nil }
-                return SpeechWordRun(text: String(result.text[run.range].characters),
-                                     start: time?.start.seconds ?? .nan, end: time?.end.seconds ?? .nan)
-            }
+            let runs = Self.runs(result, keepUntimed: result.isFinal)
             if result.isFinal { final += runs } else { provisional += 1 }
             let words = matcher.match(result.isFinal ? final : final + runs, final: result.isFinal)
             let elapsed = start.duration(to: .now) / .seconds(1)
