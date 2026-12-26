@@ -12,7 +12,9 @@ With Accessibility permission, Read Text asks a running Brave browser to prepare
 
 Highlighting uses the synthesized audio. macOS may download language resources as needed. This process works without recording from the microphone.
 
-To revoke access, turn off Read Text in **System Settings → Privacy & Security → Accessibility**. Read Text checks permission before sending each selection segment. When it detects revocation, it cancels pending and unfinished selection requests, discards retries and removes highlighting. Requests already sent remain with the recipient. Granting access again requires a fresh reading action. Completed audio remains available for playback and export. Built-in voice previews use sample text and remain available. To stop playback, use **Stop** in the player.
+To revoke access, open **System Settings → Privacy & Security → Device Control and Data Access** (called **Accessibility** on some systems). Turn off the copy of Read Text you use. If an upgrade interrupted access, see [Quick help](../README.md#quick-help).
+
+Read Text checks permission before sending each selection segment. When it detects revocation, it cancels pending and unfinished selection requests, discards retries and removes highlighting. Requests already sent remain with the recipient. Granting access again requires a fresh reading action. Completed audio remains available for playback and export. Built-in voice previews use sample text and remain available. To stop playback, use **Stop** in the player.
 
 ## Where your text goes
 

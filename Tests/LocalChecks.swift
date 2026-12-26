@@ -813,13 +813,8 @@ enum LocalChecks {
         try expect(japanese.text(title) == "Read Text の設定" && japanese.text(updates) == "アップデートを確認…" &&
                    japanese.text(available) == "Read Text 0.1.10 に更新できます。", "Missing Japanese settings or update text")
         let request = LocalizedStringResource("Request Permission", bundle: .atURL(resources))
-        try expect(AppLanguage.simplifiedChinese.text(request) == "请求授权", "Missing Accessibility action")
-        let path = "/Applications/Read Text.app"
-        let help = LocalizedStringResource("Check that Accessibility is enabled for this copy: \(path). If missing, click + to add it. If already on, quit and reopen this copy.", bundle: .atURL(resources))
-        let localized = AppLanguage.simplifiedChinese.text(help)
-        try expect(localized.contains(path) && localized.contains("辅助功能"), "Missing app path in permission help")
-        try expect(japanese.text(help).contains(path) && japanese.text(request) == "アクセスをリクエスト",
-                   "Missing Japanese permission guidance")
+        try expect(AppLanguage.simplifiedChinese.text(request) == "请求授权" &&
+                   japanese.text(request) == "アクセスをリクエスト", "Missing Accessibility action")
         let rejection = LocalSpeechError.rejected("Voicebox", 503)
         let speechError = LocalizedStringResource(rejection.message.defaultValue, bundle: .atURL(resources))
         try expect(japanese.text(speechError) == "Voicebox で音声を生成できませんでした（HTTP 503）。ローカルのモデルとサービスを確認してください。",

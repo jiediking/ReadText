@@ -859,9 +859,10 @@ extension LocalServiceChecks {
         reader.requestSelectionPermission()
         try LocalChecks.expect(prompts == 1 && links == 0 && !reader.hasSelectionPermission,
                                "First click must ask macOS for this process before offering the Settings link")
+        let beforeGrant = checks
         granted = true
-        try await Task.sleep(for: .milliseconds(800))
-        try LocalChecks.expect(reader.hasSelectionPermission, "Delayed grant missed the first 500 ms poll")
+        try await wait { checks > beforeGrant }
+        try LocalChecks.expect(reader.hasSelectionPermission, "Delayed grant missed the first permission poll")
         let afterGrant = checks
         try await Task.sleep(for: .milliseconds(600))
         try LocalChecks.expect(checks == afterGrant, "Polling continued after approval")
@@ -872,11 +873,25 @@ extension LocalServiceChecks {
         try LocalChecks.expect(!reader.hasSelectionPermission, "Revoked grant stayed enabled")
         reader.requestSelectionPermission()
         reader.recheckSelectionPermission()
-        try LocalChecks.expect(reader.permissionError != nil && !reader.hasSelectionPermission &&
-                               prompts == 2 && links == 0, "Failed recheck prompted or unlocked reading")
+        guard !reader.hasSelectionPermission, prompts == 2, links == 0, let hint = reader.permissionError else {
+            throw ReadError("Failed recheck prompted, unlocked reading or lost permission help")
+        }
+        let resources = URL(fileURLWithPath: "Resources", isDirectory: true)
+        let help = LocalizedStringResource(hint.defaultValue, bundle: .atURL(resources))
+        try LocalChecks.expect(AppLanguage.allCases.allSatisfy { $0.text(help).contains(Bundle.main.bundlePath) } &&
+                               AppLanguage.simplifiedChinese.text(help).contains("辅助功能") &&
+                               AppLanguage.japanese.text(help).contains("アクセシビリティ"),
+                               "Permission help lost the running copy’s path or permission name")
         reader.requestSelectionPermission()
-        try LocalChecks.expect(prompts == 2 && links == 1 && reader.permissionError != nil,
-                               "Dismissed prompt lost the Settings fallback")
+        guard prompts == 2, links == 1, let error = reader.permissionError else {
+            throw ReadError("Dismissed prompt lost the Settings fallback")
+        }
+        let fallback = LocalizedStringResource(error.defaultValue, bundle: .atURL(resources))
+        try LocalChecks.expect(AppLanguage.allCases.allSatisfy { $0.text(fallback).contains(Reader.appDisplayName) } &&
+                               AppLanguage.english.text(fallback).contains("Device Control and Data Access") &&
+                               AppLanguage.simplifiedChinese.text(fallback).contains("设备控制和数据访问") &&
+                               AppLanguage.japanese.text(fallback).contains("デバイスの制御とデータへのアクセス"),
+                               "Permission fallback does not identify the app and macOS settings pane")
         var closed = 0
         reader.onOpeningPermission = { closed += 1 }
         reader.openAccessibilitySettings = { links += 1; return true }

@@ -68,8 +68,8 @@
 "Save and Continue" = "保存并继续";
 "Allow Read Text to read selected text in other apps." = "允许 Read Text 读取其他 App 中选中的文字。";
 "Request Permission" = "请求授权";
-"Turn on Read Text in System Settings. Access will update automatically." = "请在系统设置中开启 Read Text。授权后会自动更新。";
-"Check that Accessibility is enabled for this copy: %@. If missing, click + to add it. If already on, quit and reopen this copy." = "请核对「辅助功能」里授权的应用是否为 %@。若列表中没有它，点「＋」添加。若已开启，请退出并重新打开这份应用。";
+"Turn on %@ in System Settings. The status updates automatically." = "请在系统设置中打开 %@ 的开关。授权状态会自动更新。";
+"Check that Accessibility is enabled for %@. If the app is missing, click + to add it. If it’s already enabled, save any audio you need, then quit and reopen this copy." = "请确认已为 %@ 开启辅助功能权限。列表中没有这份应用时，点「＋」添加。若已开启，请先保存需要的录音，再退出并重新打开这份应用。";
 "Hello, this is a quick Read Text sample." = "你好，这是 Read Text 的朗读示例。";
 "Get Started" = "开始使用";
 "Listen Again" = "再听一次";
@@ -161,7 +161,7 @@
 "This shortcut is reserved by macOS." = "该快捷键已被 macOS 占用。";
 "Could not register this shortcut. It may be in use. Choose a different one." = "无法注册该全局快捷键，可能已被占用。请换一组。";
 "Some default shortcuts are unavailable. You can assign new ones in Settings." = "部分默认快捷键不可用。可在设置里重新录入。";
-"Could not open System Settings. Enable Accessibility for Read Text under Privacy & Security." = "无法打开系统设置。请在「隐私与安全性」中开启 Read Text 的辅助功能权限。";
+"Could not open System Settings. Under Privacy & Security, open Device Control and Data Access or Accessibility. Turn on %@." = "无法打开系统设置。请在「隐私与安全」下打开「设备控制和数据访问」或「辅助功能」，开启 %@ 的权限。";
 "Select text in another app first." = "请先在其他 App 里选中文字。";
 "Save your OpenAI API key first." = "请先保存 OpenAI API Key。";
 "Could not resume playback. Check your system audio output." = "无法恢复播放，请检查系统音频输出。";

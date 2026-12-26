@@ -123,6 +123,7 @@ final class Reader: ObservableObject {
 
     private static let setupPreference = "completedSetup"
     private static let sourcePreference = "speechSource"
+    static let appDisplayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Read Text"
 
     @Published private(set) var phase = Phase.idle {
         didSet { wordHighlight?.setVisibleDuringPlayback(phase == .playing) }
@@ -982,7 +983,7 @@ final class Reader: ObservableObject {
             promptForSelectionAccess()
         } else {
             guard openAccessibilitySettings() else {
-                permissionError = "Could not open System Settings. Enable Accessibility for Read Text under Privacy & Security."
+                permissionError = "Could not open System Settings. Under Privacy & Security, open Device Control and Data Access or Accessibility. Turn on \(Self.appDisplayName)."
                 return
             }
             onOpeningPermission?()
@@ -992,7 +993,7 @@ final class Reader: ObservableObject {
 
     func recheckSelectionPermission() {
         guard !refreshSelectionPermission() else { return }
-        permissionError = "Check that Accessibility is enabled for this copy: \(Bundle.main.bundlePath). If missing, click + to add it. If already on, quit and reopen this copy."
+        permissionError = "Check that Accessibility is enabled for \(Bundle.main.bundlePath). If the app is missing, click + to add it. If it’s already enabled, save any audio you need, then quit and reopen this copy."
         watchSelectionPermission()
     }
 

@@ -464,7 +464,7 @@ private struct SelectionAccessControls: View {
         if let error = reader.permissionError {
             Text(reader.text(error)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if reader.requestedSelectionAccess {
-            Text(reader.text("Turn on Read Text in System Settings. Access will update automatically."))
+            Text(reader.text("Turn on \(Reader.appDisplayName) in System Settings. The status updates automatically."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

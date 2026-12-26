@@ -25,7 +25,7 @@ Open **Read Text** from **Applications**. This build has not been notarized by A
 
 Choose **Check for Updates…** from the waveform menu to check GitHub for a newer stable version. If one is available, choose **View Release** to open the official release page. Installer-only changes don’t trigger an update notice. The app never checks in the background or installs updates automatically.
 
-An upgrade closes and reopens the installed app if it was running. Save unfinished audio first. The installer manages only the system Applications folder and the older `~/Applications` location. Quit other copies first.
+Save any audio you want to keep and quit other copies. Quit Read Text before replacing it from the DMG. The Terminal installer closes and reopens the installed app if it was running. It manages only `/Applications` and the older `~/Applications` location. If selection reading stops after the upgrade, see [Quick help](#quick-help).
 
 **Uninstall the app only.** Keep your settings, Keychain entry, speech runtimes, models and voices for reinstallation.
 
@@ -82,7 +82,11 @@ If you choose **OpenAI**, Read Text saves your key in your Mac’s Keychain. Sam
 
 ### 2. Allow access to selected text
 
-In **Settings → Connection & Permissions**, click **Request Permission** under **Accessibility**. In **System Settings → Privacy & Security → Accessibility**, turn on the app you launched (**Read Text Candidate** for the test build). Read Text uses this permission to read your selection and locate it on screen.
+Read Text uses Accessibility to read your selection and locate it on screen. In **Settings → Connection & Permissions**, check **Accessibility**. If it says **Enabled**, you’re all set. Otherwise follow these steps.
+
+1. If you see **Request Permission**, click it and follow the macOS prompt. If no prompt appears or you’ve already requested access, click **Open Accessibility Settings**.
+2. In **System Settings → Privacy & Security**, open **Device Control and Data Access** (called **Accessibility** on some systems). Turn on only the copy you launched (**Read Text** for the release, **Read Text Candidate** for a test build).
+3. Return to Read Text. If the status still says **Off**, click **Check Again**.
 
 Local speech is now ready. For OpenAI, open the waveform menu and choose **Skip Sample**, or click **Play Sample** and then **Get Started** when it finishes.
 
@@ -102,7 +106,13 @@ Select the two sentences above in your browser or try them in TextEdit. Press **
 
 **I hear speech but see no highlight.** Highlighting supports English and Chinese. Keep the original window in front. macOS may need to download speech resources the first time. Some apps share text without its position on screen. Try the passage above in TextEdit.
 
-**The shortcut does nothing.** Check Accessibility for the running copy, then look under **Settings → Keyboard Shortcuts**. Try **Read Selection** to rule out a shortcut conflict.
+**Selection reading stopped after an upgrade.** Open `/Applications/Read Text.app` and check access in [step 2](#2-allow-access-to-selected-text). If the status stays **Off**, click **Check Again** to see the running app’s path.
+
+- If that copy is missing from the list in System Settings, click **+** to add it.
+- If its switch is already on, save any audio you need, then quit and reopen that copy.
+- If access still fails, quit Read Text. Remove an entry only if you can confirm it belongs to the old version. Reopen the upgraded app and repeat step 2.
+
+**The shortcut does nothing.** Once access is enabled, select the sample passage above. From the waveform menu, choose **Read Selection** or **Read New Selection**. If that works, check **Settings → Keyboard Shortcuts**.
 
 **MP3 export is unavailable.** Saving requires FFmpeg with libmp3lame at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg`.
 
