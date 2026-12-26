@@ -229,6 +229,53 @@ fi
             self.assertFalse(matches(good))
             self.assertFalse((root/"venv/readtext-receipt.json").exists())
 
+    def test_voicebox_inventory_and_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path.cwd()
+            checks = self.runtime_fixture(root)
+            check = checks["check"]
+            receipt = root/"venv/readtext-receipt.json"
+            for name in ("main.py", "services/readtext_stream.py", "utils/readtext_model_downloads.py"):
+                source = root/"voicebox-0.7.2/backend"/name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.touch()
+            pins = checks["pinned_versions"]((LOCAL/"voicebox-requirements.txt").read_bytes())
+            def packages(items):
+                return [SimpleNamespace(name=k, version=v) for k, v in items]
+            with (patch.object(sys, "prefix", str(root/"venv")), patch("importlib.util.find_spec"),
+                  patch("importlib.metadata.distributions") as inventory):
+                # An unreceipted V2 service can still launch while an update is offered.
+                overlay = root/"streaming"
+                overlay.mkdir()
+                inventory.return_value = packages([("Pillow", "12.3.0"), ("transformers", "4.57.3"),
+                                                   ("gradio", "6.17.3"), ("qwen-tts", "0.1.1")])
+                check("voicebox")
+                inventory.assert_not_called()
+                self.assertFalse(check("voicebox", inspect=True))
+                self.assertFalse(receipt.exists())
+                overlay.rmdir()
+
+                # Change only Pillow, including conflicting metadata in either order.
+                complete = packages(pins.items())
+                missing = [dist for dist in complete if dist.name != "pillow"]
+                wrong = packages([("Pillow", "12.3.0")])
+                with self.assertRaises(ValueError):
+                    checks["verify"](root, LOCAL, "voicebox", {**pins, "pillow":"12.3.0"}, install=True)
+                self.assertFalse(receipt.exists())
+                for recorded in (False, True):
+                    if recorded:
+                        checks["verify"](root, LOCAL, "voicebox", pins, install=True)
+                    inventory.return_value = complete
+                    self.assertTrue(check("voicebox", inspect=True))
+                    for broken in (missing, missing + wrong, complete + wrong, wrong + complete):
+                        inventory.return_value = broken
+                        if recorded:
+                            with self.assertRaises(ValueError):
+                                check("voicebox")
+                        else:
+                            self.assertFalse(check("voicebox", inspect=True))
+                            self.assertFalse(receipt.exists())
+
     def test_previous_runtime_receipts(self):
         previous = "cebe334e618a7c3f1ae229a69e784020c7433530ecf07699706cfe07028be91b"
         with tempfile.TemporaryDirectory() as tmp:
@@ -248,6 +295,7 @@ fi
                 older = {**saved, "defer-imports.py": previous}
                 receipt.write_text(json.dumps(older))
                 if service == "mlx":
+                    self.assertNotIn("pillow", current)
                     self.assertTrue(verify(root, LOCAL, service, current, install=False))
                     with self.assertRaises(ValueError):
                         verify(root, LOCAL, service, {**current, "mlx-audio":"0"}, install=False)
@@ -260,7 +308,10 @@ fi
                 # Never accept the old installer paired with the new Voicebox lock.
                 with self.assertRaises(ValueError):
                     verify(root, LOCAL, service, current, install=False)
-                previous_pins = {**current, "transformers":"5.20.2"}
+                # Both older Voicebox manifests predate the Qwen compatibility patches.
+                for rel in checks["QWEN_PATCHES"]:
+                    (root/"venv/lib/python3.12/site-packages/qwen_tts/core"/rel).write_text("unpatched")
+                previous_pins = {**current, "transformers":"5.20.2", "pillow":"13.0.0"}
                 del previous_pins["kernels"], previous_pins["unidic-lite"]
                 for digest, dictionary in (
                     ("7daec4c85856863994cad50a51b3396407e7f58ad4996272ff47d89ff89a20d1", {"unidic-lite":"1.0.8"}),
@@ -271,7 +322,8 @@ fi
                     receipt.write_text(json.dumps(older))
                     before = receipt.read_bytes()
                     self.assertFalse(verify(root, LOCAL, service, old, install=False))
-                    for wrong in (current, {**old, "fugashi":"0"}):
+                    for wrong in (current, {**old, "fugashi":"0"}, {**old, "pillow":"12.3.0"},
+                                  {k:v for k,v in old.items() if k != "pillow"}):
                         with self.assertRaises(ValueError):
                             verify(root, LOCAL, service, wrong, install=False)
                     with self.assertRaises(ValueError):
@@ -472,9 +524,17 @@ fi
                 ("DELETE","/models/kokoro","manage",False),
                 ("DELETE","/readtext/loaded-models/kokoro","speech",False),
                 ("DELETE","/readtext/loaded-models/kokoro","manage",True),("GET","/unknown","manage",False)]:
-                self.assertEqual(asyncio.run(call(method,path,pair[token]))==204,allowed)
+                self.assertEqual(asyncio.run(call(method,path,pair[token])), 204 if allowed else 403)
                 self.assertEqual(asyncio.run(call(method,path,"")),403)
                 self.assertEqual(asyncio.run(call(method,path,pair[token],True)),403)
+
+            # Neither credential grants access to Voicebox image uploads or profile imports.
+            backend = AsyncMock()
+            app = module["protect"](backend, "voicebox", pair)
+            for path in ("/profiles/test/avatar", "/profiles/import"):
+                for token in ("speech", "manage"):
+                    self.assertEqual(asyncio.run(call("POST", path, pair[token])), 403)
+            backend.assert_not_called()
 
             app = module["protect"](accepted, "voicebox", pair, pending=lambda name: name == "kokoro")
             self.assertEqual(asyncio.run(call("DELETE","/readtext/loaded-models/kokoro",pair["manage"])),409)

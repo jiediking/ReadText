@@ -116,6 +116,7 @@ def sandbox_command(root, *ports):
         (allow default)
         (deny file-write*)
         (allow file-write* (subpath (param "ROOT")) (literal "/dev/null") (subpath "/dev/fd"))
-        (deny network-outbound (remote ip))
-        (allow network-outbound {allowed})'''
+        (deny network-outbound (remote ip))'''
+    if allowed:
+        profile += f'\n(allow network-outbound {allowed})'
     return ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-p", profile]

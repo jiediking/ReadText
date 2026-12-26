@@ -8,7 +8,8 @@ service="${2:-}"
 version="$(<"$resources/runtime-version")"
 [[ "$version" == <1-9999> && "$data_root" == /* ]] || exit 2
 umask 077
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+system_path=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH="$system_path:/opt/homebrew/bin"
 unset PYTHONPATH PYTHONHOME
 cd "$resources"
 
@@ -82,28 +83,29 @@ function check_backup {
 function check_exports {
     # Save As can leave exports outside today's configured audio folder.
     # As in the installer, exempt only intact Gradio samples from older runtimes.
-    local site="$previous/venv/lib/python3.12/site-packages" file hash record
-    find -x "$previous" -type f -iname '*.mp3' -print0 | while IFS= read -r -d '' file; do
+    local site="$1/venv/lib/python3.12/site-packages" file hash record
+    find -x "$1" -type f -iname '*.mp3' -print0 | while IFS= read -r -d '' file; do
         if [[ "$service" == voicebox && "$file" == "$site/gradio/"* && "$file" != *$'\n'* && "$file" != *$'\r'* ]]; then
             hash="$(openssl dgst -sha256 -binary < "$file" | openssl base64 -A | tr '+/' '-_' | tr -d '=')" || exit 17
             record="${file#"$site/"},sha256=$hash,$(/usr/bin/stat -f %z "$file")"
             if grep -Fxq -e "$record" -e "$record"$'\r' /dev/null "$site"/gradio-*.dist-info/RECORD(N.); then continue; fi
         fi
         exit 17
-    done
+    done || exit 13  # A failed scan must stop the update even if find returned no files.
 }
 function restore_runtime {
-    local item saved=''
+    local item saved='' had_stamp=0
     check_backup
+    # Recovery itself may have stopped just after moving the stamp back.
+    if [[ -f "$previous/provisioned" || -f "$stamp" ]]; then had_stamp=1; fi
     for item in "${components[@]}"; do
-        if [[ -e "$previous/$item" ]]; then
-            # After an abrupt exit the current copy may have changed. Keep both.
-            if [[ -e "$runtime/$item" || -L "$runtime/$item" ]]; then
-                if [[ -z "$saved" ]]; then saved="$(mktemp -d "$runtime/incomplete.XXXXXXXX")"; fi
-                mv "$runtime/$item" "$saved/"
-            fi
-            mv "$previous/$item" "$runtime/$item"
+        # Keep both copies after an abrupt exit, including any new preparation marker.
+        [[ -e "$previous/$item" || ( "$item" == .preparing && "$had_stamp" == 1 ) ]] || continue
+        if [[ -e "$runtime/$item" || -L "$runtime/$item" ]]; then
+            if [[ -z "$saved" ]]; then saved="$(mktemp -d "$runtime/incomplete.XXXXXXXX")" || exit 13; fi
+            mv "$runtime/$item" "$saved/"
         fi
+        if [[ -e "$previous/$item" ]]; then mv "$previous/$item" "$runtime/$item"; fi
     done
     rm -f "$previous/.readtext-backup"
     rmdir "$previous"
@@ -138,6 +140,8 @@ function archive_total {
 }
 
 function finish_install {
+    # The old or partly installed venv may contain commands named find, mv, etc.
+    local PATH="$system_path" partial='' item
     trap - ZERR EXIT
     trap '' TERM INT
     # Called under the service lock, after the active worker has exited.
@@ -150,14 +154,21 @@ function finish_install {
         fi
     fi
     if (( building )) && [[ ! -f "$stamp" ]]; then
-        rm -rf -- "$runtime/venv"
+        # Exports can also land in the replacement before a failed health check.
+        # Move it out of the way first and keep it if the scan fails.
+        partial="$(mktemp -d "$runtime/incomplete.XXXXXXXX")" || exit 13
+        for item in "${directories[@]}"; do
+            if [[ "$item" != streaming && -d "$runtime/$item" && ! -L "$runtime/$item" ]]; then
+                mv "$runtime/$item" "$partial/"
+            fi
+        done
         rm -f -- "$runtime/.preparing"
         if [[ "$service" == voicebox ]]; then
-            rm -rf -- "$runtime/voicebox-0.7.2"
             rm -f -- "$runtime/dependencies.txt"
         fi
     fi
     if [[ -d "$previous" ]]; then restore_runtime; fi
+    if [[ -n "$partial" ]] && (check_exports "$partial"); then rm -rfx -- "$partial"; fi
     if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
 }
 
@@ -252,6 +263,9 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
     check_components "$runtime"
     if [[ "$service" == voicebox ]]; then check_install_file "$runtime/voicebox-0.7.2.tar.gz"; fi
     if [[ "$action" == prepare ]]; then
+        # A resumed interpreter download can replace or remove its partial archive.
+        [[ ! -L "$data_root/tools" ]] || exit 13
+        check_install_file "$data_root/tools/python.lock"
         exec 3>&1 1>/dev/null
         zmodload zsh/zselect
         work="$(mktemp -d "$runtime/.install.XXXXXXXX")"
@@ -261,7 +275,7 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
         if (( updating )); then print -r -- updating >&3
         elif (( repair )); then print -r -- repairing >&3
         fi
-        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+        export PATH="$system_path"
         source "$resources/portable-python.sh"
         portable_python
     else
@@ -271,8 +285,7 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
             [[ -x "$python312" ]] || { print -u2 "Install Python 3.12 with brew install python@3.12"; exit 1; }
         fi
     fi
-    # Without a receipt these may be unrelated directories. Keep them just
-    # like other interrupted installations, even after a successful repair.
+    # Without a valid stamp these paths may contain unrelated files.
     if [[ ! -f "$stamp" || "$(<"$stamp")" != "$version" ]]; then repair=0; fi
     if (( repair )); then
         mkdir "$previous"
@@ -282,16 +295,16 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
                 mv "$runtime/$item" "$previous/"
             fi
         done
-        check_exports
+        check_exports "$previous"
     fi
-    # An interrupted install has no provisioned stamp. Never reuse its unchecked packages.
-    for incomplete in "${directories[@]}"; do
-        if [[ -e "$runtime/$incomplete" ]]; then
-            backup="$(/usr/bin/mktemp -d "$runtime/incomplete.XXXXXXXX")"
-            /bin/mv "$runtime/$incomplete" "$backup/"
+    # Keep unrecognized files alongside their directories, even after success.
+    backup=''
+    for item in "${components[@]}"; do
+        if [[ -e "$runtime/$item" || -L "$runtime/$item" ]]; then
+            if [[ -z "$backup" ]]; then backup="$(/usr/bin/mktemp -d "$runtime/incomplete.XXXXXXXX")" || exit 13; fi
+            /bin/mv "$runtime/$item" "$backup/"
         fi
     done
-    rm -f "$stamp"
     building=1
     : > "$runtime/.preparing"
     if [[ "$action" == prepare ]]; then print -r -- dependencies >&3; fi
@@ -391,10 +404,11 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
             HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
             GRADIO_ANALYTICS_ENABLED=False "$python" -I -B "$resources/managed.py" "$service" 0
     fi
+    if [[ "$action" == prepare ]]; then export PATH="$system_path"; fi
     if (( repair )); then
         # Installation can take minutes. Recheck before retiring the old copy.
         check_backup
-        check_exports
+        check_exports "$previous"
     fi
     # Once validation passes, publish the receipt and retire the backup as one commit.
     if [[ "$action" == prepare ]]; then trap '' TERM INT; fi
@@ -406,7 +420,7 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
     if (( repair )); then
         retired="$(mktemp -d "$runtime/.retired.XXXXXXXX")"
         mv "$previous" "$retired/"
-        rm -rf -- "$retired"
+        rm -rfx -- "$retired"
     fi
 fi
 
