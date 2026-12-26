@@ -40,6 +40,7 @@ class Installation(unittest.TestCase):
         self.python.parent.mkdir(parents=True)
         self.python.write_text(r'''#!/bin/zsh -f
 case "$*" in
+    *"defer-imports.py voicebox"*) [[ "$FAIL_PATCH" == 1 ]] && exit 9 ;;
     *"managed.py mlx 0"*|*"managed.py voicebox 0"*)
         [[ "$HOME" == "$TMPDIR"* && "$HF_HUB_CACHE" == "$TMPDIR"* && "$HF_HUB_OFFLINE" == 1 ]] || exit 7
         [[ -d .repair-previous && ! -e provisioned ]] || exit 8
@@ -142,6 +143,30 @@ exit 0
         for path in ("models/shared", "voicebox/v2/data/voice.db", "mlx/v2/identity/pair.json"):
             self.assertEqual((self.root/path).read_bytes(), b"keep")
 
+    def test_unexpected_installer_files(self):
+        self.voicebox_components()
+        # A resumed download must not append to a linked file, even before hash verification.
+        fetch = self.root/"fetch"
+        fetch.write_text('#!/bin/zsh -f\nprint extra >> "${@[-1]}"\n')
+        fetch.chmod(0o700)
+        self.launcher.write_text(self.launcher.read_text().replace("/usr/bin/curl", '"$data_root/fetch"'))
+        runtime = self.root/"voicebox/v2"
+        keep = runtime/"data/voice.db"
+        for name in (".preparing", "dependencies.txt", "installed-version", "provisioned", "voicebox-0.7.2.tar.gz.part"):
+            path = runtime/name
+            for link in (path.symlink_to, path.hardlink_to):
+                link(keep)
+                result = self.run_install("voicebox")[0]
+                self.assertEqual(keep.read_bytes(), b"keep")
+                self.assertEqual(result, 13, name)
+                path.unlink()
+            path.mkdir()
+            (path/"other").write_bytes(b"keep")
+            self.assertEqual(self.run_install("voicebox")[0], 13)
+            self.assertEqual((path/"other").read_bytes(), b"keep")
+            (path/"other").unlink()
+            path.rmdir()
+
     def test_cancel_install_components(self):
         for provider in ["mlx", "voicebox"]:
             runtime = self.root/provider/"v2"
@@ -166,11 +191,16 @@ exit 0
     def test_voicebox_update(self):
         self.voicebox_components()
         runtime = self.root/"voicebox/v2"
+        (runtime/"identity").mkdir()
+        (runtime/"identity/pair.json").write_bytes(b"pair")
         (runtime/"venv/bin").mkdir(parents=True)
         shutil.copy(self.python, runtime/"venv/bin/python")
         (runtime/"streaming").mkdir()
         (runtime/"streaming/original").touch()
+        (runtime/"venv/readtext-receipt.json").write_bytes(b"old receipt")
         (runtime/"provisioned").write_text("2")
+        # A leftover staging name must not redirect the new version stamp.
+        (runtime/"provisioned.part").symlink_to(runtime/"data/voice.db")
         archive = runtime/"voicebox-0.7.2.tar.gz"
         source = self.root/"main.py"
         source.write_text("old\n")
@@ -181,11 +211,17 @@ exit 0
         launcher = re.sub(r"checksum=[0-9a-f]{64}", "checksum="+hashlib.sha256(archive.read_bytes()).hexdigest(),
                           self.launcher.read_text())
         self.launcher.write_text(re.sub(r'[0-9a-f]{64}  -', hashlib.sha256(patch.read_bytes()).hexdigest()+"  -", launcher))
-        for failure in ("1", "0"):
-            code, _, error = self.run_install("voicebox", action="update", FAIL_HEALTH=failure)
-            self.assertEqual(code, 16 if failure == "1" else 0, error)
-            self.assertEqual((runtime/"streaming/original").exists(), failure == "1")
+        for expected, failure in ((15, {"FAIL_PATCH":"1"}), (16, {"FAIL_HEALTH":"1"}), (0, {})):
+            code, _, error = self.run_install("voicebox", action="update", **failure)
+            self.assertEqual(code, expected, error)
+            self.assertEqual((runtime/"streaming/original").exists(), bool(failure))
+            if failure:
+                self.assertEqual((runtime/"venv/readtext-receipt.json").read_bytes(), b"old receipt")
+            self.assertEqual((runtime/"identity/pair.json").read_bytes(), b"pair")
+            self.assertEqual((self.root/"models/shared").read_bytes(), b"keep")
             self.assertEqual((runtime/"data/voice.db").read_bytes(), b"keep")
+            self.assertTrue((runtime/"provisioned.part").is_symlink())
+            self.assertFalse((runtime/"provisioned").is_symlink())
             self.assertFalse((runtime/".repair-previous").exists())
         self.assertTrue((runtime/"verified").exists())
         self.assertEqual((runtime/"voicebox-0.7.2/backend/main.py").read_text(), "new\n")

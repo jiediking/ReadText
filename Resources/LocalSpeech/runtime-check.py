@@ -6,6 +6,12 @@ import re
 import runpy
 import sys
 
+# A reinstall of the same wheel keeps its version but loses these two fixes.
+QWEN_PATCHES = {
+    "models/modeling_qwen3_tts.py": "c6737eb93ef11d372db68c2bb3d6af0345cf0b254a1c412c6737b4dab2074f03",
+    "tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py": "1ffd71a2951ec1ce9874fe6b4af6ee436fd37012a9084fd3dc5602dd9ffa2941",
+}
+
 
 def current_python():
     # Inspect the interpreter actually selected by this venv. Receipts only cover packages.
@@ -30,32 +36,8 @@ def normalize(name):
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def verify(runtime, resources, service, packages, *, install):
-    receipt = runtime/"venv/readtext-receipt.json"
-    legacy = not install and not receipt.exists()
-    if legacy and service == "voicebox" and (runtime/"streaming").is_dir():
-        # The old overlay can mask a different base package at import time.
-        return False
-    manifest = resources/f"{service}-requirements.txt"
-    inputs = [manifest, resources/"defer-imports.py"]
-    if service == "voicebox":
-        inputs.append(resources/"voicebox-0.7.2.patch")
-    expected = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
-    requirements = manifest.read_bytes()
-    outdated = False
-    if not install and not legacy:
-        saved = json.loads(receipt.read_text())
-        if service == "voicebox" and saved != expected:
-            # Allow the previous dictionary pin only. Verify the whole old receipt
-            # and installed versions before offering the normal runtime update.
-            requirements = re.sub(
-                rb"(?m)^unidic-lite==1\.0\.8 --hash=sha256:[0-9a-f]{64}$",
-                b"unidic==1.1.0 --hash=sha256:0ab91c05de342c84d2a6314901fd3afb9061ecd7534dd4a0431dccbb87d921b7",
-                requirements)
-            expected[manifest.name] = hashlib.sha256(requirements).hexdigest()
-            outdated = True
-        if saved != expected:
-            raise ValueError("Runtime configuration changed")
+def pinned_versions(requirements):
+    versions = {}
     for line in requirements.decode().splitlines():
         if not line or line.startswith("#"):
             continue
@@ -66,12 +48,71 @@ def verify(runtime, resources, service, packages, *, install):
             if len(wheel) < 5 or normalize(wheel[0]) != normalize(name):
                 raise ValueError("Unexpected wheel reference")
             version = wheel[1]
-        if not version or packages.get(normalize(name)) != version:
+        name = normalize(name)
+        if not version or name in versions:
+            raise ValueError("Invalid speech component pin")
+        versions[name] = version
+    return versions
+
+
+def verify(runtime, resources, service, packages, *, install):
+    receipt = runtime/"venv/readtext-receipt.json"
+    if receipt.is_symlink() or (receipt.exists() and not receipt.is_file()):
+        raise ValueError("Unexpected runtime receipt")
+    legacy = not install and not receipt.exists()
+    manifest = f"{service}-requirements.txt"
+    requirements = (resources/manifest).read_bytes()
+    versions = pinned_versions(requirements)
+    expected = {manifest: hashlib.sha256(requirements).hexdigest(),
+                "defer-imports.py": hashlib.sha256((resources/"defer-imports.py").read_bytes()).hexdigest()}
+    if service == "voicebox":
+        patch = "voicebox-0.7.2.patch"
+        expected[patch] = hashlib.sha256((resources/patch).read_bytes()).hexdigest()
+
+    outdated = False
+    if not install and not legacy:
+        saved = json.loads(receipt.read_text())
+        # Only this patcher transition leaves MLX unchanged. Voicebox also
+        # needs its previous package pins, including either dictionary release.
+        if saved != expected and expected["defer-imports.py"] == (
+                "fb97c3b21ac3a3cc04f14669ba42ccd734d4101325644c0d4b0793f75518d044"):
+            expected["defer-imports.py"] = "cebe334e618a7c3f1ae229a69e784020c7433530ecf07699706cfe07028be91b"
+            if service == "voicebox":
+                if expected[manifest] != "3b50cd07e0512aa2ff23d0d4f4f2a9e15bd106356511c7157c5bedd73c98bf2a":
+                    raise ValueError("Unexpected Voicebox lock")
+                expected[manifest] = "7daec4c85856863994cad50a51b3396407e7f58ad4996272ff47d89ff89a20d1"
+                del versions["kernels"]
+                versions["transformers"] = "5.20.2"
+                if saved != expected:
+                    expected[manifest] = "ba8ec15f2f9b7f2e6bcceb1fc11980d3cd52a66114c600604a26ba2340f08b4f"
+                    del versions["unidic-lite"]
+                    versions["unidic"] = "1.1.0"
+                outdated = True
+        if saved != expected:
+            raise ValueError("Runtime configuration changed")
+
+    if any(packages.get(name) != version for name, version in versions.items()):
+        if legacy:
+            return False
+        raise ValueError("Missing or mismatched speech component")
+    if service == "voicebox" and not outdated:
+        # A legacy overlay can mask the packages checked below.
+        if (runtime/"streaming").is_dir():
             if legacy:
                 return False
-            raise ValueError("Missing or mismatched speech component")
+            raise ValueError("Unexpected Voicebox overlay")
+        core = (runtime/"venv").resolve()/"lib/python3.12/site-packages/qwen_tts/core"
+        for relative, digest in QWEN_PATCHES.items():
+            source = core/relative
+            if (source.resolve() != source or not source.is_file()
+                    or hashlib.sha256(source.read_bytes()).hexdigest() != digest):
+                if legacy:
+                    return False
+                raise ValueError("Missing or changed Qwen compatibility patch")
     if install:
-        receipt.write_text(json.dumps(expected, sort_keys=True))
+        # Only a fresh venv needs a receipt. Never truncate an existing file or link.
+        with receipt.open("x") as output:
+            json.dump(expected, output, sort_keys=True)
     return not outdated
 
 
@@ -99,8 +140,14 @@ def check(service, install=False, inspect=False):
             check_japanese()
     if any(find_spec(name) is None for name in ("mlx_audio", "mlx", "uvicorn", "huggingface_hub")):
         raise ValueError("Missing speech library")
-    if inspect or install or (runtime/"venv/readtext-receipt.json").exists():
-        packages = {normalize(d.name): d.version for d in distributions() if d.name}
+    receipt = runtime/"venv/readtext-receipt.json"
+    if inspect or install or receipt.exists() or receipt.is_symlink():
+        packages = {}
+        for dist in distributions():
+            name, version = dist.name, dist.version
+            if name and packages.setdefault(normalize(name), version) != version:
+                # Conflicting pins must fail regardless of discovery order.
+                packages[normalize(name)] = None
         return verify(runtime, Path(__file__).parent, service, packages, install=install)
 
 

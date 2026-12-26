@@ -29,13 +29,11 @@ MLX Audio 0.6.10 (downloaded on request)
 Read Text defers the SciPy import in resample.py in newly installed environments.
 The resampling algorithms and the license distributed with MLX Audio are unchanged.
 
-Transformers 5.20.2 (downloaded on request with Voicebox)
-Read Text defers the sklearn.metrics import in generation/candidate_generator.py.
-The original license and attribution remain in the installed package.
-
 qwen-tts-compat 0.1.1.post1 (downloaded on request for new Voicebox installations)
 https://pypi.org/project/qwen-tts-compat/0.1.1.post1/
 This unofficial fork by Cezar Cocu adapts Qwen3-TTS for Transformers 5.
+Read Text adjusts nested tokenizer loading, generation caches and Mimi
+encoder weight loading for Transformers 5.27.0 in new Voicebox environments.
 Upstream project https://github.com/QwenLM/Qwen3-TTS
 The wheel includes the Apache License 2.0. Model weights have separate terms.
 

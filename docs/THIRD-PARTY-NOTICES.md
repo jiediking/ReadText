@@ -14,7 +14,7 @@ The [MIT license](../LICENSE) covers original Read Text code. The [application n
 The [component register](COMPONENTS.csv) lists pinned Python inputs and file digests. License fields are a guide. Refer to each upstream distribution for its complete terms, including any bundled native libraries and datasets.
 
 - The [Python bootstrap](../Resources/LocalSpeech/portable-python.sh) downloads a separate interpreter. The [service installer](../Resources/LocalSpeech/read-text-local.sh) verifies the backend archive and uses the [MLX Audio](../Resources/LocalSpeech/mlx-requirements.txt) and [Voicebox](../Resources/LocalSpeech/voicebox-requirements.txt) manifests.
-- Read Text [defers imports](../Resources/LocalSpeech/defer-imports.py) in MLX Audio and Transformers. The Voicebox environment uses the unofficial qwen-tts-compat adaptation. See the application notice for the changes and credits.
+- Read Text [defers the SciPy import in MLX Audio and adapts qwen-tts-compat](../Resources/LocalSpeech/defer-imports.py) for Transformers 5.27.0 in Voicebox. The latter changes cover nested tokenizer loading, generation caches and Mimi encoder weights. See the application notice for credits.
 - The UniDic Lite 1.0.8 archive includes its Python wrapper and UniDic 2.1.2 dictionary under separate terms. Preserve the wrapper's MIT notice and the dictionary's BSD-3-Clause notice. The optional Open JTalk dictionary is a separate resource.
 - Check the terms for eSpeak NG and its dictionaries separately from the loader. Retain applicable licenses and notices when redistributing components such as phonemizer-fork, num2words, Pedalboard and soxr.
 

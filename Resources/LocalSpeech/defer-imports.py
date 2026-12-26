@@ -1,4 +1,4 @@
-"""Defer optional dependencies in a newly installed, pinned local speech venv."""
+"""Apply compatibility changes only to known sources in a new speech venv."""
 import hashlib
 from pathlib import Path
 import sys
@@ -7,7 +7,8 @@ import sysconfig
 
 def checked_source(relative, expected):
     source = Path(sysconfig.get_path("purelib")) / relative
-    if sys.prefix == sys.base_prefix or not source.resolve().is_relative_to(Path(sys.prefix).resolve()):
+    if (sys.prefix == sys.base_prefix or not source.resolve().is_relative_to(Path(sys.prefix).resolve())
+            or not source.is_file() or source.is_symlink() or source.stat().st_nlink != 1):
         raise SystemExit("Expected a dedicated virtual environment.")
     original = source.read_bytes()
     if hashlib.sha256(original).hexdigest() != expected:
@@ -25,10 +26,24 @@ for line in ("    fir = signal.firwin(", "    up, down, fir = _polyphase_filter(
 source.write_text("# Read Text modification: defer SciPy until resampling is needed.\n" + text)
 
 if sys.argv[1] == "voicebox":
-    # Transformers 5.20.2 uses this metric only in assisted text generation.
-    source, text = checked_source("transformers/generation/candidate_generator.py",
-                                  "9ea0ef9a0ebca5a0f26ad06ba0871f6a74fe9f5b05fbdde7b215d2f7fa25e61b")
-    text = text.replace("if is_sklearn_available():\n    from sklearn.metrics import roc_curve\n", "")
-    call = "                fpr, tpr, thresholds = roc_curve("
-    text = text.replace(call, "                from sklearn.metrics import roc_curve\n" + call)
-    source.write_text("# Read Text modification: defer metrics until scoring is needed.\n" + text)
+    # qwen-tts-compat 0.1.1.post1 forwards the outer AutoModel flag to a
+    # second AutoModel and expects the old cache name in both generation loops.
+    source, text = checked_source("qwen_tts/core/models/modeling_qwen3_tts.py",
+                                  "6c929eef3bfcdf0e43865512902adf032d6017fb84be17c2018e3e7ff582cdc5")
+    loader = "        speech_tokenizer = Qwen3TTSTokenizer.from_pretrained("
+    text = text.replace(loader, '        kwargs.pop("_from_auto", None)\n' + loader)
+    text = text.replace("        # Prefill",
+                        '        past_key_values = kwargs.pop("cache", past_key_values)\n        # Prefill')
+    source.write_text("# Read Text modification: adapt nested loading and generation caches.\n" + text)
+
+    # Transformers converts the original weight names by model class. Use MimiModel
+    # directly so its encoder weights load. Its decoder now owns both upsampling
+    # and the decoder transformer, and Qwen still supplies its own decoder.
+    source, text = checked_source("qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py",
+                                  "c9b6caf698a293b1f9db780877f8c07aedfc379efb0fe2ce3e0a41ae4cc56ad2")
+    start = text.index("class Qwen3TTSTokenizerV2Encoder(MimiModel):")
+    text = text[:start] + text[text.index("@auto_docstring", start):]
+    text = text.replace("self.encoder = Qwen3TTSTokenizerV2Encoder._from_config(self.config.encoder_config)",
+                        "self.encoder = MimiModel._from_config(self.config.encoder_config)\n"
+                        "        self.encoder.decoder = None")
+    source.write_text("# Read Text modification: use the native Mimi encoder weight conversion.\n" + text)

@@ -1,11 +1,14 @@
 """Checks for the managed service entry point. Uses no real model files."""
 import asyncio
+import csv
+import hashlib
 import os
 import subprocess
 import sys
 import json
 from pathlib import Path
 import runpy
+import shutil
 import tempfile
 import time
 import unittest
@@ -15,6 +18,17 @@ LOCAL = ROOT / "Resources/LocalSpeech"
 assess = runpy.run_path(str(ROOT / "Scripts/assess-desktop.py"))
 
 class Checks(unittest.TestCase):
+    def runtime_fixture(self, root):
+        checks = runpy.run_path(str(LOCAL/"runtime-check.py"))
+        # Use tiny, local stand-ins for the two patched files, never a live venv.
+        core = root/"venv/lib/python3.12/site-packages/qwen_tts/core"
+        for rel in checks["QWEN_PATCHES"]:
+            file = core/rel
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("patched " + rel)
+            checks["QWEN_PATCHES"][rel] = hashlib.sha256(file.read_bytes()).hexdigest()
+        return checks
+
     def test_selection_logging(self):
         import logging
         protect = runpy.run_path(str(LOCAL/"managed.py"))["protect_backend_logs"]
@@ -195,10 +209,10 @@ fi
             self.assertEqual(common.readlink(), Path("/usr/bin/false"))
 
     def test_legacy_inventory(self):
-        verify = runpy.run_path(str(LOCAL/"runtime-check.py"))["verify"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"venv").mkdir()
+            verify = self.runtime_fixture(root)["verify"]
             (root/"voicebox-requirements.txt").write_text("mlx-audio==0.6.10 --hash=sha256:a\nqwen-tts-compat==0.1.1.post1 --hash=sha256:b\n")
             (root/"defer-imports.py").touch()
             (root/"voicebox-0.7.2.patch").touch()
@@ -212,37 +226,115 @@ fi
             self.assertFalse(matches(good))
             self.assertFalse((root/"venv/readtext-receipt.json").exists())
 
-    def test_voicebox_dictionary_update(self):
+    def test_previous_runtime_receipts(self):
+        previous = "cebe334e618a7c3f1ae229a69e784020c7433530ecf07699706cfe07028be91b"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"venv").mkdir()
+            checks = self.runtime_fixture(root)
+            verify = checks["verify"]
+            receipt = root/"venv/readtext-receipt.json"
+            for service in ("mlx", "voicebox"):
+                manifest = f"{service}-requirements.txt"
+                current = checks["pinned_versions"]((LOCAL/manifest).read_bytes())
+                self.assertEqual(current["transformers"], "5.27.0")
+                self.assertEqual(current["kernels"], "0.19.1")
+                verify(root, LOCAL, service, current, install=True)
+                self.assertTrue(verify(root, LOCAL, service, current, install=False))
+                saved = json.loads(receipt.read_text())
+                older = {**saved, "defer-imports.py": previous}
+                receipt.write_text(json.dumps(older))
+                if service == "mlx":
+                    self.assertTrue(verify(root, LOCAL, service, current, install=False))
+                    with self.assertRaises(ValueError):
+                        verify(root, LOCAL, service, {**current, "mlx-audio":"0"}, install=False)
+                    shutil.copy(LOCAL/manifest, root)
+                    (root/"defer-imports.py").write_text("# unexpected change")
+                    with self.assertRaises(ValueError):
+                        verify(root, root, service, current, install=False)
+                    receipt.unlink()
+                    continue
+                # Never accept the old installer paired with the new Voicebox lock.
+                with self.assertRaises(ValueError):
+                    verify(root, LOCAL, service, current, install=False)
+                previous_pins = {**current, "transformers":"5.20.2"}
+                del previous_pins["kernels"], previous_pins["unidic-lite"]
+                for digest, dictionary in (
+                    ("7daec4c85856863994cad50a51b3396407e7f58ad4996272ff47d89ff89a20d1", {"unidic-lite":"1.0.8"}),
+                    ("ba8ec15f2f9b7f2e6bcceb1fc11980d3cd52a66114c600604a26ba2340f08b4f", {"unidic":"1.1.0"}),
+                ):
+                    old = previous_pins | dictionary
+                    older[manifest] = digest
+                    receipt.write_text(json.dumps(older))
+                    before = receipt.read_bytes()
+                    self.assertFalse(verify(root, LOCAL, service, old, install=False))
+                    for wrong in (current, {**old, "fugashi":"0"}):
+                        with self.assertRaises(ValueError):
+                            verify(root, LOCAL, service, wrong, install=False)
+                    with self.assertRaises(ValueError):
+                        verify(root, LOCAL, service, old, install=True)
+                    self.assertEqual(receipt.read_bytes(), before)
+                    for key in older:
+                        receipt.write_text(json.dumps({**older, key:"0"*64}))
+                        with self.assertRaises(ValueError):
+                            verify(root, LOCAL, service, old, install=False)
+                    receipt.write_text(json.dumps({**saved, manifest:digest}))
+                    with self.assertRaises(ValueError):
+                        verify(root, LOCAL, service, old, install=False)
+
+    def test_voicebox_patch_integrity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checks = self.runtime_fixture(root)
+            current = checks["pinned_versions"]((LOCAL/"voicebox-requirements.txt").read_bytes())
+            def verify(install=False):
+                return checks["verify"](root, LOCAL, "voicebox", current, install=install)
+            verify(install=True)
+            (root/"streaming").mkdir()
+            with self.assertRaises(ValueError):
+                verify()
+            (root/"streaming").rmdir()
+            # The same wheel version can be reinstalled without either patch.
+            core = root/"venv/lib/python3.12/site-packages/qwen_tts/core"
+            self.assertEqual(len(checks["QWEN_PATCHES"]), 2)
+            for rel in checks["QWEN_PATCHES"]:
+                original = (core/rel).read_bytes()
+                (core/rel).write_text("unpatched")
+                with self.assertRaises(ValueError):
+                    verify()
+                (core/rel).write_bytes(original)
+            self.assertTrue(verify())
+            receipt = root/"venv/readtext-receipt.json"
+            receipt.unlink()
+            (core/"models/modeling_qwen3_tts.py").unlink()
+            self.assertFalse(verify())
+            with self.assertRaises(ValueError):
+                verify(install=True)
+            self.assertFalse(receipt.exists())
+
+    def test_receipt_links(self):
         verify = runpy.run_path(str(LOCAL/"runtime-check.py"))["verify"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"venv").mkdir()
+            (root/"mlx-requirements.txt").write_text("mlx==1")
             (root/"defer-imports.py").touch()
-            patch = root/"voicebox-0.7.2.patch"
-            patch.touch()
-            manifest = root/"voicebox-requirements.txt"
-            common = "fugashi==1.5.2 --hash=sha256:a\n"
-            manifest.write_text(common + "unidic==1.1.0 --hash=sha256:0ab91c05de342c84d2a6314901fd3afb9061ecd7534dd4a0431dccbb87d921b7\n")
-            old = {"fugashi":"1.5.2", "unidic":"1.1.0"}
-            verify(root, root, "voicebox", old, install=True)
             receipt = root/"venv/readtext-receipt.json"
-            before = receipt.read_bytes()
-            pins = [line for line in (LOCAL/manifest.name).read_text().splitlines() if line.startswith("unidic")]
-            self.assertEqual([line.split()[0] for line in pins], ["unidic-lite==1.0.8"])
-            manifest.write_text(common + pins[0] + "\n")
-            self.assertFalse(verify(root, root, "voicebox", old, install=False))
-            self.assertEqual(receipt.read_bytes(), before)
+            outside = root/"unrelated"
+            outside.write_text("keep")
+            receipt.symlink_to(outside)
+            with self.assertRaises((ValueError, FileExistsError)):
+                verify(root, root, "mlx", {"mlx":"1"}, install=True)
+            self.assertEqual(outside.read_text(), "keep")
+            outside.unlink()
             with self.assertRaises(ValueError):
-                verify(root, root, "voicebox", {**old, "fugashi":"0"}, install=False)
-            with self.assertRaises(ValueError):
-                verify(root, root, "voicebox", old, install=True)
-            patch.write_text("changed")
-            with self.assertRaises(ValueError):
-                verify(root, root, "voicebox", old, install=False)
-            patch.write_text("")
-            current = {"fugashi":"1.5.2", "unidic-lite":"1.0.8"}
-            verify(root, root, "voicebox", current, install=True)
-            self.assertTrue(verify(root, root, "voicebox", current, install=False))
+                verify(root, root, "mlx", {"mlx":"1"}, install=False)
+            receipt.unlink()
+            outside.write_text("keep")
+            receipt.hardlink_to(outside)
+            with self.assertRaises((ValueError, FileExistsError)):
+                verify(root, root, "mlx", {"mlx":"1"}, install=True)
+            self.assertEqual(outside.read_text(), "keep")
 
     def test_runtime_receipt(self):
         verify = runpy.run_path(str(LOCAL/"runtime-check.py"))["verify"]
@@ -631,10 +723,20 @@ fi
             self.assertTrue(marker.exists())
 
     def test_locked(self):
+        checks = runpy.run_path(str(LOCAL/"runtime-check.py"))
+        pins = []
         for f in LOCAL.glob("*requirements.txt"):
-            for l in f.read_text().splitlines():
-                if l and not l.startswith("#"):
-                    self.assertRegex(l,r'--hash=sha256:[a-f0-9]{64}$')
+            versions = checks["pinned_versions"](f.read_bytes())
+            for line in f.read_text().splitlines():
+                if line and not line.startswith("#"):
+                    self.assertRegex(line, r'--hash=sha256:[a-f0-9]{64}$')
+                    name = checks["normalize"](line.split()[0].partition("==")[0])
+                    pins.append((f.name, name, versions[name], line[-64:]))
+        with (ROOT/"docs/COMPONENTS.csv").open(newline="") as source:
+            self.assertCountEqual(pins, [
+                (file, checks["normalize"](row["Package"]), row["Version"], row["Pinned input SHA-256"])
+                for row in csv.DictReader(source) for file in row["Input manifests"].split(" / ")
+            ])
 
 if __name__=="__main__":
     unittest.main()

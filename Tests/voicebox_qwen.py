@@ -26,6 +26,21 @@ with safe_open(snapshot / "model.safetensors", framework="pt") as weights:
         key = f"talker.text_projection.{layer}.bias"
         assert torch.equal(state[key], weights.get_tensor(key).float()), key
 
+# Synthesis only needs the decoder. It can succeed with a randomly initialized
+# Mimi encoder if Transformers misses the checkpoint's original flat names.
+tokenizer = model.model.speech_tokenizer.model.state_dict()
+with safe_open(snapshot / "speech_tokenizer/model.safetensors", framework="pt") as weights:
+    loaded = set()
+    for name in weights.keys():
+        key = name
+        if key not in tokenizer:  # Transformers split Mimi's encoder and decoder.
+            key = key.replace("encoder.encoder.layers.", "encoder.encoder.encoder_seanet.layers.")
+            key = key.replace("encoder.encoder_transformer.", "encoder.encoder.encoder_transformer.")
+            key = key.replace("encoder.downsample.", "encoder.encoder.downsample.")
+        assert torch.equal(tokenizer[key].float(), weights.get_tensor(name).float()), name
+        loaded.add(key)
+    assert loaded == tokenizer.keys()
+
 wavs, rate = model.generate_custom_voice(
     text="Good afternoon.", language="English", speaker="Serena",
     max_new_tokens=96, do_sample=False, subtalker_dosample=False,
@@ -33,4 +48,4 @@ wavs, rate = model.generate_custom_voice(
 samples = np.asarray(wavs[0])
 assert rate == 24000 and samples.size > rate * .2
 assert np.isfinite(samples).all() and samples.std() > .001
-print("PASS Qwen CPU loader, projection biases and non-silent synthesis")
+print("PASS Qwen CPU loader, projection biases, tokenizer weights and non-silent synthesis")

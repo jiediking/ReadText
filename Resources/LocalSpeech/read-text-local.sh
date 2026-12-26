@@ -49,7 +49,10 @@ function restore_runtime {
     [[ -f "$previous/.readtext-backup" ]] || exit 13
     for item in "${components[@]}"; do
         if [[ -e "$previous/$item" || -L "$previous/$item" ]]; then
-            rm -rf -- "$runtime/$item"
+            case "$item" in
+                venv|streaming|voicebox-0.7.2) rm -rf -- "$runtime/$item" ;;
+                *) rm -f -- "$runtime/$item" ;;
+            esac
             mv "$previous/$item" "$runtime/$item"
         fi
     done
@@ -99,7 +102,8 @@ function finish_install {
         fi
     fi
     if (( building )) && [[ ! -f "$stamp" ]]; then
-        rm -rf -- "$runtime/venv" "$runtime/voicebox-0.7.2" "$runtime/dependencies.txt" "$stamp.part" "$runtime/.preparing"
+        rm -rf -- "$runtime/venv" "$runtime/voicebox-0.7.2"
+        rm -f -- "$runtime/dependencies.txt" "$runtime/.preparing"
     fi
     if [[ -d "$previous" ]]; then restore_runtime; fi
     if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
@@ -159,10 +163,18 @@ function prepare_step {
     return "$rc"
 }
 
+# Never truncate or append to another file through a link, even before verification.
+function check_install_file {
+    local -a links
+    [[ ! -L "$1" ]] || exit 13
+    [[ -e "$1" ]] || return 0
+    [[ -f "$1" ]] && zstat -A links +nlink "$1" && [[ "$links[1]" == 1 ]] || exit 13
+}
+
 function fetch_archive {
     local kind=$1 url=$2 part=$3 sha=$4 rc
     local -a resume
-    [[ ! -L "$part" ]] || exit 13
+    check_install_file "$part"
     if [[ -s "$part" ]]; then
         if [[ "$(shasum -a 256 < "$part")" == "$sha  -" ]]; then return; fi
         resume=(--continue-at -)
@@ -191,9 +203,14 @@ function fetch_archive {
 }
 
 if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" || "$(<"$stamp")" != "$version" ) ]]; then
+    # These installer files may be truncated, moved or removed during recovery.
+    # Reject aliases and unexpected directories before touching the old runtime.
+    zmodload zsh/stat
+    for file in "$runtime/.preparing" "$runtime/dependencies.txt" "$runtime/installed-version" "$stamp"; do
+        check_install_file "$file"
+    done
     if [[ "$action" == prepare ]]; then
         exec 3>&1 1>/dev/null
-        zmodload zsh/stat
         zmodload zsh/zselect
         work="$(mktemp -d "$runtime/.install.XXXXXXXX")"
         trap finish_install ZERR EXIT
@@ -288,6 +305,7 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
                 fetch_archive backend "$url" "$archive.part" "$checksum"
                 print -r -- backend >&3
             else
+                check_install_file "$archive.part"
                 prepare_step /usr/bin/curl -q --proto '=https' --proto-redir '=https' --max-time 900 --fail --show-error --silent --location --retry 2 "$url" -o "$archive.part"
             fi
             /bin/mv "$archive.part" "$archive"
@@ -333,8 +351,10 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
     fi
     # Once validation passes, publish the receipt and retire the backup as one commit.
     if [[ "$action" == prepare ]]; then trap '' TERM INT; fi
-    print -r -- "$version" > "$stamp.part"
-    mv "$stamp.part" "$stamp"
+    # Never open or clean up a pre-existing staging name in the service directory.
+    new_stamp="$(/usr/bin/mktemp "${work:-$runtime}/.provisioned.XXXXXXXX")"
+    print -r -- "$version" > "$new_stamp"
+    mv "$new_stamp" "$stamp"
     rm -f "$runtime/.preparing"
     if (( repair )); then
         retired="$(mktemp -d "$runtime/.retired.XXXXXXXX")"
