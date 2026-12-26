@@ -121,7 +121,16 @@ Select the two sentences above in your browser or try them in TextEdit. Press **
 
 Switch services from the waveform menu. Automatic management starts only the selected service by default. If startup fails, use **Retry Startup** or **Repair Runtime** when offered. **Update Runtime…** keeps models and voices.
 
+Before updating or repairing a runtime, keep a copy of the previous app and back up your voices. The installer replaces program files. Move any personal files, including saved MP3s, out of those directories first.
+
+**Going back to an earlier app?** If a runtime update fails verification, Read Text restores the previous components. After a successful update, replacing the app alone leaves the newer runtime in place.
+
+1. Wait for reading, downloads and installation to finish. Save any recordings you need, quit all copies of Read Text and stop any services you started manually. Restore the previous app from your backup or its original DMG and check Accessibility.
+2. If a service won't start, select it in **Settings → Reading** with automatic management on. Choose **Repair Runtime** if offered. This reinstalls the components for that app version and requires internet access and 6 GB of free space. Do not use `purge` or overwrite the entire `Local Speech` folder.
+
 Open **Manage Models…** to add or remove models. Both services can share the same revision from the same repository. Deleting shared files can affect both. The standard app stores local data in `~/Library/Application Support/Read Text/Local Speech/`. The test build uses the separate location described above.
+
+In this source build, **Remove Model…** checks one model folder and moves it to the Trash. Multiple versions, unexpected files, an audio export folder or another app using the service can block removal. Keep personal files outside the model cache.
 
 </details>
 

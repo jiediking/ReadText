@@ -31,7 +31,7 @@ final class LocalServiceManager {
     }
 
     typealias Launch = (LocalSpeechProvider, Int, @escaping @MainActor () -> Void) throws -> Process
-    enum Command: UInt8 { case keep = 104, idle = 105, quit = 113 } // h, i, q
+    enum Command: UInt8 { case keep = 104, idle = 105, manual = 109, quit = 113 } // h, i, m, q
     private let control: (Process, Command) -> Void
     private var retiring: Set<Endpoint> = []
     private var busy: Set<LocalSpeechProvider> = []
@@ -88,7 +88,12 @@ final class LocalServiceManager {
         } else {
             pending?.cancel()
             selected = endpoint
-            self.automatic = automatic
+            if automatic != self.automatic {
+                // A manual handoff must survive even an unexpected closure of the control pipe.
+                self.automatic = automatic
+                retiring.removeAll()
+                for process in children.values { control(process, automatic ? .keep : .manual) }
+            }
             wasReady = false
             recoveryUsed = false
             failure = nil
@@ -110,8 +115,9 @@ final class LocalServiceManager {
     }
 
     private func updateChildren() {
+        guard automatic else { return }
         for (endpoint, process) in children {
-            if !automatic || selected == endpoint || busy.contains(endpoint.provider) {
+            if selected == endpoint || busy.contains(endpoint.provider) {
                 if retiring.remove(endpoint) != nil { control(process, .keep) }
             } else if selected == nil || state == .ready {
                 if retiring.insert(endpoint).inserted { control(process, .idle) }

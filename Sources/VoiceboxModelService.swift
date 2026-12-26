@@ -122,8 +122,9 @@ final class VoiceboxModelService {
         var busy: Bool?
     }
 
-    func checkSharedQwen() async throws -> SharedQwen? {
-        let request = try request("/readtext/shared-qwen", method: "POST")
+    func checkSharedQwen(resume: Bool = false) async throws -> SharedQwen? {
+        let request = try request("/readtext/shared-qwen", method: "POST",
+                                  query: resume ? [URLQueryItem(name: "resume", value: "true")] : [])
         let (data, response) = try await LocalInput.reply(request, from: session)
         // Running services started by an older app have no local verification route.
         if let http = response as? HTTPURLResponse {
@@ -149,9 +150,21 @@ final class VoiceboxModelService {
         return URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
     }
 
-    func delete(_ id: String) async throws {
-        let (_, response) = try await LocalInput.reply(request("/models/\(id)", method: "DELETE"), from: session)
+    func unload(_ id: String, repository: String) async throws {
+        struct Unloaded: Decodable { let repository: String }
+        let request = try request("/readtext/loaded-models/\(id)", method: "DELETE",
+                                  query: [URLQueryItem(name: "repository", value: repository)])
+        let (data, response) = try await LocalInput.reply(request, from: session)
+        if let http = response as? HTTPURLResponse, [403, 404].contains(http.statusCode) {
+            throw ReadError("Restart Voicebox with this version of Read Text before removing model files.")
+        }
+        if (response as? HTTPURLResponse)?.statusCode == 409 {
+            throw ReadError("The local service is busy or shared. Wait for reading or downloads to finish, then restart the service if needed.")
+        }
         try validate(response)
+        guard try JSONDecoder().decode(Unloaded.self, from: data).repository == repository else {
+            throw LocalSpeechError.invalidResponse
+        }
     }
 
     func cancelDownload(_ id: String) async throws -> Bool {

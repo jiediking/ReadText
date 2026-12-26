@@ -31,7 +31,7 @@ Read Text checks permission before sending each selection segment. When it detec
 | Reading and retry data | The app keeps the current session’s playback and retry data in memory. You can replay after stopping. Quitting ends the session. |
 | Temporary audio | PCM files in `ReadText-Recordings` in the system temporary directory support replay and export. The app attempts deletion when it releases a recording. After an unexpected exit, the next launch removes only idle recordings owned by the current user that match the expected structure. Protected files may remain, as may files left behind if you never reopen the app. |
 | Saved MP3 files | You choose the destination folder. Delete exports in Finder. Temporary audio cleanup leaves exports intact. |
-| Local services and models | The default folder is `~/Library/Application Support/Read Text/Local Speech/`. It contains runtimes, pairing data, third-party service databases, and the model cache. Check for sharing warnings before deleting models in **Manage Models…**. |
+| Local services and models | The default folder is `~/Library/Application Support/Read Text/Local Speech/`. It contains runtimes, pairing data, third-party service databases, and the model cache. Check for sharing warnings in **Manage Models…**. In builds with **Remove Model…**, the model folder stays in the Trash until you empty it. |
 | Settings and logs | Preferences store your language, shortcuts, service, model, voice, and other choices. Diagnostics may include timings and text positions. Review logs before sharing them. Keep keys, pairing files, databases, private selections, and recordings out of bug reports. |
 
 ## Uninstalling and removing data

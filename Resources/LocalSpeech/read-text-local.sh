@@ -34,33 +34,81 @@ fi
 runtime="$data_root/$service/v$version"
 python="$runtime/venv/bin/python"
 stamp="$runtime/provisioned"
+previous="$runtime/.repair-previous"
+zmodload zsh/stat
+# Never truncate or append to another file through a link, even before verification.
+function check_install_file {
+    local -a links
+    [[ ! -L "$1" ]] || exit 13
+    [[ -e "$1" ]] || return 0
+    [[ -f "$1" ]] && zstat -A links +nlink "$1" && [[ "$links[1]" == 1 ]] || exit 13
+}
+if [[ "$action" != start || -e "$previous" ]]; then
+    [[ ! -L "$data_root" && ! -L "$data_root/$service" && ! -L "$runtime" ]] || exit 13
+fi
 mkdir -p "$runtime"
 cd "$runtime"
 zmodload zsh/system
+check_install_file install.lock
 : >> install.lock
 zsystem flock -e -t 0 -f lockfd install.lock || { print -u2 "Installation in progress."; exit 10; }
 
 # Keep the original paths until the replacement passes all checks. The venv must
 # be created at its final path because its scripts can include absolute paths.
-previous="$runtime/.repair-previous"
-components=(venv streaming voicebox-0.7.2 dependencies.txt installed-version provisioned .preparing)
-function restore_runtime {
+directories=(venv)
+component_files=(installed-version provisioned .preparing)
+if [[ "$service" == voicebox ]]; then
+    directories+=(streaming voicebox-0.7.2)
+    component_files+=(dependencies.txt)
+fi
+components=("${directories[@]}" "${component_files[@]}")
+function check_components {
     local item
-    [[ -f "$previous/.readtext-backup" ]] || exit 13
+    for item in "${directories[@]}"; do
+        [[ ! -L "$1/$item" && ( ! -e "$1/$item" || -d "$1/$item" ) ]] || exit 13
+    done
+    for item in "${component_files[@]}"; do check_install_file "$1/$item"; done
+}
+function check_backup {
+    local entry item
+    [[ -d "$previous" && ! -L "$previous" && -f "$previous/.readtext-backup" && ! -s "$previous/.readtext-backup" ]] || exit 13
+    check_install_file "$previous/.readtext-backup"
+    for entry in "$previous"/*(DN); do
+        item="${entry:t}"
+        [[ "$item" == .readtext-backup || ${components[(Ie)$item]} -gt 0 ]] || exit 13
+    done
+    check_components "$previous"
+}
+function check_exports {
+    # Save As can leave exports outside today's configured audio folder.
+    # As in the installer, exempt only intact Gradio samples from older runtimes.
+    local site="$previous/venv/lib/python3.12/site-packages" file hash record
+    find -x "$previous" -type f -iname '*.mp3' -print0 | while IFS= read -r -d '' file; do
+        if [[ "$service" == voicebox && "$file" == "$site/gradio/"* && "$file" != *$'\n'* && "$file" != *$'\r'* ]]; then
+            hash="$(openssl dgst -sha256 -binary < "$file" | openssl base64 -A | tr '+/' '-_' | tr -d '=')" || exit 17
+            record="${file#"$site/"},sha256=$hash,$(/usr/bin/stat -f %z "$file")"
+            if grep -Fxq -e "$record" -e "$record"$'\r' /dev/null "$site"/gradio-*.dist-info/RECORD(N.); then continue; fi
+        fi
+        exit 17
+    done
+}
+function restore_runtime {
+    local item saved=''
+    check_backup
     for item in "${components[@]}"; do
-        if [[ -e "$previous/$item" || -L "$previous/$item" ]]; then
-            case "$item" in
-                venv|streaming|voicebox-0.7.2) rm -rf -- "$runtime/$item" ;;
-                *) rm -f -- "$runtime/$item" ;;
-            esac
+        if [[ -e "$previous/$item" ]]; then
+            # After an abrupt exit the current copy may have changed. Keep both.
+            if [[ -e "$runtime/$item" || -L "$runtime/$item" ]]; then
+                if [[ -z "$saved" ]]; then saved="$(mktemp -d "$runtime/incomplete.XXXXXXXX")"; fi
+                mv "$runtime/$item" "$saved/"
+            fi
             mv "$previous/$item" "$runtime/$item"
         fi
     done
     rm -f "$previous/.readtext-backup"
     rmdir "$previous"
 }
-[[ ! -L "$previous" ]] || exit 13
-if [[ -d "$previous" ]]; then restore_runtime; fi
+if [[ -e "$previous" || -L "$previous" ]]; then restore_runtime; fi
 repair=0
 updating=0
 if [[ "$action" == update ]]; then
@@ -102,8 +150,12 @@ function finish_install {
         fi
     fi
     if (( building )) && [[ ! -f "$stamp" ]]; then
-        rm -rf -- "$runtime/venv" "$runtime/voicebox-0.7.2"
-        rm -f -- "$runtime/dependencies.txt" "$runtime/.preparing"
+        rm -rf -- "$runtime/venv"
+        rm -f -- "$runtime/.preparing"
+        if [[ "$service" == voicebox ]]; then
+            rm -rf -- "$runtime/voicebox-0.7.2"
+            rm -f -- "$runtime/dependencies.txt"
+        fi
     fi
     if [[ -d "$previous" ]]; then restore_runtime; fi
     if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
@@ -163,14 +215,6 @@ function prepare_step {
     return "$rc"
 }
 
-# Never truncate or append to another file through a link, even before verification.
-function check_install_file {
-    local -a links
-    [[ ! -L "$1" ]] || exit 13
-    [[ -e "$1" ]] || return 0
-    [[ -f "$1" ]] && zstat -A links +nlink "$1" && [[ "$links[1]" == 1 ]] || exit 13
-}
-
 function fetch_archive {
     local kind=$1 url=$2 part=$3 sha=$4 rc
     local -a resume
@@ -205,10 +249,8 @@ function fetch_archive {
 if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" || "$(<"$stamp")" != "$version" ) ]]; then
     # These installer files may be truncated, moved or removed during recovery.
     # Reject aliases and unexpected directories before touching the old runtime.
-    zmodload zsh/stat
-    for file in "$runtime/.preparing" "$runtime/dependencies.txt" "$runtime/installed-version" "$stamp"; do
-        check_install_file "$file"
-    done
+    check_components "$runtime"
+    if [[ "$service" == voicebox ]]; then check_install_file "$runtime/voicebox-0.7.2.tar.gz"; fi
     if [[ "$action" == prepare ]]; then
         exec 3>&1 1>/dev/null
         zmodload zsh/zselect
@@ -229,6 +271,9 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
             [[ -x "$python312" ]] || { print -u2 "Install Python 3.12 with brew install python@3.12"; exit 1; }
         fi
     fi
+    # Without a receipt these may be unrelated directories. Keep them just
+    # like other interrupted installations, even after a successful repair.
+    if [[ ! -f "$stamp" || "$(<"$stamp")" != "$version" ]]; then repair=0; fi
     if (( repair )); then
         mkdir "$previous"
         : > "$previous/.readtext-backup"
@@ -237,13 +282,10 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
                 mv "$runtime/$item" "$previous/"
             fi
         done
-    fi
-    # Discard only interrupted files we created, never a working V2 installation or its data.
-    if [[ -f "$runtime/.preparing" && ! -f "$stamp" ]]; then
-        rm -rf -- "$runtime/venv" "$runtime/streaming" "$runtime/voicebox-0.7.2"
+        check_exports
     fi
     # An interrupted install has no provisioned stamp. Never reuse its unchecked packages.
-    for incomplete in venv voicebox-0.7.2 streaming; do
+    for incomplete in "${directories[@]}"; do
         if [[ -e "$runtime/$incomplete" ]]; then
             backup="$(/usr/bin/mktemp -d "$runtime/incomplete.XXXXXXXX")"
             /bin/mv "$runtime/$incomplete" "$backup/"
@@ -348,6 +390,11 @@ if [[ "$action" != start && ( "$repair" == 1 || ! -x "$python" || ! -f "$stamp" 
         prepare_step /usr/bin/env HOME="$work/home" HF_HOME="$work/home/hf" HF_HUB_CACHE="$work/models" \
             HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 \
             GRADIO_ANALYTICS_ENABLED=False "$python" -I -B "$resources/managed.py" "$service" 0
+    fi
+    if (( repair )); then
+        # Installation can take minutes. Recheck before retiring the old copy.
+        check_backup
+        check_exports
     fi
     # Once validation passes, publish the receipt and retire the backup as one commit.
     if [[ "$action" == prepare ]]; then trap '' TERM INT; fi

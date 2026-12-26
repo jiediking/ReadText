@@ -95,7 +95,7 @@ class Lifetime:
         if self.timer:
             self.timer.cancel()
             self.timer = None
-        if self.mode == b"h" or self.shared or self.active or self.closing:
+        if self.mode in (b"h", b"m") or self.shared or self.active or self.closing:
             return
         # A download or warm-up can outlive the request that started it.
         if self.busy():
@@ -111,8 +111,12 @@ class Lifetime:
             data = os.read(fd, 4096)
             if not data:
                 loop.remove_reader(fd)
+                # Only an automatically held service lost its owner unexpectedly.
+                # Keep any existing idle deadline, manual handoff or explicit quit.
+                if self.mode == b"h":
+                    self.command(b"i")
                 return
-            # h = keep, i = retire when idle, q = normal app exit.
+            # h = keep, i = retire when idle, m = manual, q = normal app exit.
             self.command(data[-1:])
         loop.add_reader(fd, receive)
 
@@ -140,7 +144,7 @@ def protect(app, service, pair, pending=lambda _: False, lifetime=None):
             key = "speech"
         elif (method,path) in management or (service=="voicebox" and (
             (method=="GET" and re.fullmatch(r"/models/progress/[\w.-]+",path))
-            or (method=="DELETE" and re.fullmatch(r"/models/[\w.-]+",path)))):
+            or (method=="DELETE" and re.fullmatch(r"/readtext/loaded-models/[\w.-]+",path)))):
             key = "manage"
         if key and b"origin" not in headers and hmac.compare_digest(
                 headers.get(b"authorization",b""), ("Bearer "+pair[key]).encode()):
@@ -150,13 +154,16 @@ def protect(app, service, pair, pending=lambda _: False, lifetime=None):
             reading = path == "/v1/audio/speech"
             changing = method == "DELETE"
             checking = path == "/readtext/shared-qwen"
+            client = headers.get(b"x-read-text-client")
+            # Another reader may pause between segments even with no active HTTP request.
+            shared = lifetime and (lifetime.shared or client != lifetime.owner)
             if (checking and (deleting or verifying or pending("qwen-custom-voice-0.6B"))) or (
                     verifying and (changing or path == "/models/download")) or (
                     deleting and (reading or changing or path == "/models/download")) or (
-                    changing and (speaking or pending(path.rsplit("/", 1)[-1]))):
+                    changing and (speaking or shared or pending(path.rsplit("/", 1)[-1]))):
                 await send({"type":"http.response.start","status":409,"headers":[]})
                 return await send({"type":"http.response.body","body":b""})
-            if lifetime and not lifetime.begin(headers.get(b"x-read-text-client")):
+            if lifetime and not lifetime.begin(client):
                 await send({"type":"http.response.start","status":503,"headers":[]})
                 return await send({"type":"http.response.body","body":b""})
             if reading:
@@ -191,7 +198,7 @@ QWEN_REVISION = transfer["QWEN_REVISION"]
 QWEN_FILES = transfer["QWEN_FILES"]
 
 
-def check_shared_qwen(state, model, revision, manifest):
+def check_shared_qwen(state, model, revision, manifest, resume=False):
     """Recover a completed shared snapshot, including Voicebox downloads without a ref."""
     directory = state.repo_cache_dir(model)
     repo = directory.parent.resolve()/directory.name
@@ -200,6 +207,13 @@ def check_shared_qwen(state, model, revision, manifest):
     try:
         if repo.is_symlink() or snapshot.resolve() != snapshot or (repo/".voicebox").is_symlink():
             return unknown
+        if resume:
+            # A failed move can leave a previously loaded snapshot intact. Verify
+            # it before warming again, without clearing a new download marker.
+            marker = repo/".voicebox/downloading-main"
+            if marker.exists() or marker.is_symlink() or not (repo/"refs/main").is_file():
+                return unknown
+            return {"repaired": transfer["publish_qwen"](repo, revision, manifest), "missing_bytes": None}
         missing = [(size, digest) for name, (size, digest) in manifest.items()
                    if not (snapshot/name).is_file() or (snapshot/name).stat().st_size != size]
         if missing:
@@ -346,12 +360,29 @@ def main():
                 prepare()
         readtext_stream.prepare = prepare_verified
 
+        # The upstream DELETE removes entire repositories, including auxiliary
+        # models. Only release memory here. The app reviews and trashes one folder.
+        @app.delete("/readtext/loaded-models/{model_name}")
+        async def unload(model_name: str, repository: str):
+            from backend.backends import get_model_config, unload_model_by_config
+            from fastapi import HTTPException
+            model = get_model_config(model_name)
+            if not model or model.hf_repo_id != repository:
+                raise HTTPException(status_code=404)
+            streaming = model_name == readtext_stream.MODEL_NAME
+            if streaming and readtext_stream.state() == "warming":
+                raise HTTPException(status_code=409)
+            unload_model_by_config(model)
+            if streaming:
+                await readtext_stream.discard()
+            return {"repository": model.hf_repo_id}
+
         @app.post("/readtext/shared-qwen")
-        async def shared_qwen():
+        async def shared_qwen(resume: bool = False):
             if readtext_stream.REVISION != QWEN_REVISION:
                 return {"repaired": False, "missing_bytes": None}
             result = await asyncio.to_thread(check_shared_qwen, download_state,
-                                             readtext_stream.MODEL_ID, QWEN_REVISION, QWEN_FILES)
+                                             readtext_stream.MODEL_ID, QWEN_REVISION, QWEN_FILES, resume)
             if result["repaired"]:
                 readtext_stream.prepare()
             return result
@@ -398,20 +429,23 @@ def main():
             if self.started and lifetime:
                 lifetime.listen(asyncio.get_running_loop(), 0)
 
-    def pending(name):
+    def pending(name=None):
         if service == "mlx":
             return False
+        # Voicebox 0.7.2 can finish a worker call after the HTTP client disconnects.
+        from backend.backends import _active_calls
         from backend.utils.tasks import get_task_manager
         from backend.utils.readtext_model_downloads import downloads
-        return name in downloads or any(t.model_name == name for t in get_task_manager().get_pending_downloads())
+        tasks = get_task_manager().get_pending_downloads()
+        if name is None:
+            return bool(_active_calls or downloads or tasks)
+        return bool(_active_calls or name in downloads or any(t.model_name == name for t in tasks))
 
     def background_busy():
         if service == "mlx":
             return False
         from backend.services import readtext_stream
-        from backend.utils.tasks import get_task_manager
-        from backend.utils.readtext_model_downloads import downloads
-        return bool(downloads or get_task_manager().get_pending_downloads() or readtext_stream.state() == "warming")
+        return pending() or readtext_stream.state() == "warming"
 
     def stop():
         server.should_exit = True

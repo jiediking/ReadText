@@ -60,6 +60,216 @@ enum LocalModelQuery: Equatable {
     }
 }
 
+// Only a single, self-contained Hub snapshot can be moved as a unit. Check
+// metadata on demand, never hash weights or inspect model files during reading.
+struct ModelRemoval: Equatable {
+    let model: LocalSpeechModel
+    let repository: String
+    let directory: URL
+    private(set) var bytes: Int64 = 0
+    private struct Entry: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let isDirectory: Bool
+        let size: Int64
+        let seconds: Int
+        let nanos: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            isDirectory = info.st_mode & S_IFMT == S_IFDIR
+            size = info.st_size
+            seconds = info.st_ctimespec.tv_sec
+            nanos = info.st_ctimespec.tv_nsec
+        }
+    }
+    private struct Tree: Decodable {
+        struct File: Decodable {
+            let size: Int64
+            let blob_id: String
+            let lfs_sha256: String?
+        }
+        let format_version: Int
+        let files: [String: File]
+    }
+    private struct Verification: Decodable {
+        let commit: String
+        let files: [String]
+    }
+    private var entries = [String: Entry]()
+
+    static func review(_ model: LocalSpeechModel, repository: String, root: URL, previous: Self? = nil) async throws -> Self {
+        try await Task.detached(priority: .utility) {
+            do { return try Self(model, repository: repository, root: root, previous: previous) }
+            catch {
+                throw ReadError("Could not verify the model folder. Check for multiple versions, unexpected files or links, or unfinished downloads.")
+            }
+        }.value
+    }
+
+    // A writer can take a Hub lock before creating its partial file. Keep
+    // existing locks until the move finishes, even if a download just started.
+    func checkForWriters(then move: ((URL) throws -> Void)? = nil) throws {
+        let locks = directory.deletingLastPathComponent()
+            .appendingPathComponent(".locks/" + directory.lastPathComponent, isDirectory: true)
+        var handles = [Int32]()
+        defer { for fd in handles { close(fd) } }
+        var info = stat()
+        if lstat(locks.path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFDIR,
+                  locks.resolvingSymlinksInPath().path == locks.standardizedFileURL.path
+            else { throw LocalSpeechError.invalidResponse }
+            for name in try FileManager.default.contentsOfDirectory(atPath: locks.path) where name.hasSuffix(".lock") {
+                let fd = open(locks.appendingPathComponent(name).path, O_RDONLY | O_NONBLOCK | O_SHLOCK | O_NOFOLLOW | O_CLOEXEC)
+                guard fd >= 0 else { throw ReadError("Wait for the current download or deletion to finish.") }
+                handles.append(fd)
+            }
+        } else if errno != ENOENT {
+            throw LocalSpeechError.invalidResponse
+        }
+        // Catch folder swaps and new files in nested directories since the background scan.
+        let changed = ReadError("Model files changed. Review the model again.")
+        guard directory.resolvingSymlinksInPath().path == directory.standardizedFileURL.path else { throw changed }
+        for (path, entry) in entries where entry.isDirectory {
+            guard lstat(directory.appendingPathComponent(path).path, &info) == 0, Entry(info) == entry else { throw changed }
+        }
+        try move?(directory)
+    }
+
+    private init(_ model: LocalSpeechModel, repository: String, root: URL, previous: Self?) throws {
+        let files = FileManager.default
+        let invalid = LocalSpeechError.invalidResponse
+        guard try LocalModelQuery(repository) == .repository(repository), !repository.contains("--") else { throw invalid }
+        self.model = model
+        self.repository = repository
+        let name = "models--" + repository.replacingOccurrences(of: "/", with: "--")
+        let cache = root.appendingPathComponent("models", isDirectory: true)
+        directory = cache.appendingPathComponent(name, isDirectory: true)
+        guard directory.resolvingSymlinksInPath().path == directory.standardizedFileURL.path,
+              try files.contentsOfDirectory(atPath: cache.path).contains(name) else { throw invalid }
+
+        let snapshots = directory.appendingPathComponent("snapshots", isDirectory: true)
+        guard snapshots.resolvingSymlinksInPath().path == snapshots.standardizedFileURL.path else { throw invalid }
+        let revisions = try files.contentsOfDirectory(atPath: snapshots.path)
+        guard revisions.count == 1, let rev = revisions.first,
+              rev.wholeMatch(of: #/[a-f0-9]{40}/#) != nil else { throw invalid }
+        let prefix = "snapshots/" + rev + "/"
+        var blobs = Set<String>(), linked = [String: String](), fragments = [String: String]()
+        let tree = "trees/\(rev).json"
+        let records = [".voicebox/verified-main.json", ".voicebox/verified-\(rev).json"]
+        func inspect(_ path: String, depth: Int) throws {
+            let url = directory.appendingPathComponent(path)
+            var info = stat()
+            guard depth <= 16, entries.count < 16384, lstat(url.path, &info) == 0,
+                  info.st_uid == getuid(), path.isEmpty || entries[""]?.device == info.st_dev else { throw invalid }
+            entries[path] = Entry(info)
+            switch info.st_mode & S_IFMT {
+            case S_IFDIR:
+                guard ["", "refs", "trees", "blobs", ".voicebox", "snapshots", ".no_exist", ".no_exist/" + rev,
+                       "snapshots/" + rev].contains(path) || path.hasPrefix(prefix) || path.hasPrefix(".no_exist/" + rev + "/")
+                else { throw invalid }
+                let names = try files.contentsOfDirectory(atPath: url.path)
+                guard !names.isEmpty || path == ".voicebox" || path == ".no_exist" else { throw invalid }
+                for child in names {
+                    try inspect(path.isEmpty ? child : path + "/" + child, depth: depth + 1)
+                }
+            case S_IFLNK:
+                // Hub links are relative to the snapshot and point directly at a local blob.
+                let target = try files.destinationOfSymbolicLink(atPath: url.path)
+                guard path.hasPrefix(prefix), url.pathExtension.lowercased() != "mp3",
+                      let digest = target.split(separator: "/").last,
+                      target == String(repeating: "../", count: depth - 1) + "blobs/" + digest else { throw invalid }
+                linked[String(path.dropFirst(prefix.count))] = String(digest)
+            case S_IFREG:
+                guard info.st_nlink == 1 else { throw invalid }
+                if path.wholeMatch(of: #/blobs/[0-9a-f]{40}([0-9a-f]{24})?/#) != nil {
+                    blobs.insert(url.lastPathComponent)
+                } else if let match = path.wholeMatch(of: #/blobs/([0-9a-f]{64})\.[0-9a-f]{8}\.incomplete/#) {
+                    fragments[path] = "blobs/" + match.1
+                } else if path == "refs/main" {
+                    guard info.st_size == 40 || info.st_size == 41 else { throw invalid }
+                } else if path == tree || records.contains(path) {
+                    guard (1...8_388_608).contains(info.st_size) else { throw invalid }
+                } else {
+                    guard info.st_size == 0, path == prefix + ".readtext-mlx" ||
+                        (path.hasPrefix(".no_exist/" + rev + "/") && url.pathExtension.lowercased() != "mp3") else { throw invalid }
+                }
+                guard info.st_size <= Int64.max - bytes else { throw invalid }
+                bytes += info.st_size
+            default: throw invalid
+            }
+        }
+        try inspect("", depth: 0)
+        try checkForWriters()
+        let kokoro = repository == "hexgrad/Kokoro-82M"
+        let weights = linked.filter { name, _ in
+            kokoro ? name == "kokoro-v1_0.pth" : !name.contains("/") && name.hasSuffix(".safetensors")
+        }
+        guard blobs == Set(linked.values), let config = linked["config.json"], (entries["blobs/" + config]?.size ?? 0) > 0,
+              !weights.isEmpty, weights.values.allSatisfy({ (entries["blobs/" + $0]?.size ?? 0) > 0 }),
+              let ref = String(data: try read("refs/main"), encoding: .utf8),
+              ref == rev || ref == rev + "\n" else { throw invalid }
+
+        // Hub trees describe the entire repository. Only a subset may be downloaded.
+        if entries[tree] != nil {
+            let index = try JSONDecoder().decode(Tree.self, from: read(tree))
+            guard index.format_version == 1 else { throw invalid }
+            for (path, digest) in linked {
+                guard let file = index.files[path], (file.lfs_sha256 ?? file.blob_id) == digest,
+                      file.size == entries["blobs/" + digest]?.size else { throw invalid }
+            }
+        } else {
+            // Older Hub versions and individual Kokoro downloads have no tree.
+            for path in linked.keys {
+                if kokoro {
+                    guard path == "config.json" || path == "kokoro-v1_0.pth" ||
+                        path.wholeMatch(of: #/voices/[\w.-]+\.pt/#) != nil else { throw invalid }
+                } else {
+                    guard path.wholeMatch(of: #/.+\.(json|safetensors|model|tiktoken|txt|jinja|yaml|npz)/#) != nil else { throw invalid }
+                }
+            }
+        }
+        for path in records where entries[path] != nil {
+            let record = try JSONDecoder().decode(Verification.self, from: read(path))
+            guard record.commit == rev, !record.files.isEmpty, record.files.allSatisfy({
+                linked[$0] != nil || ($0 == ".readtext-mlx" && entries[prefix + $0] != nil)
+            }) else { throw invalid }
+        }
+        // A resumed Hub transfer can leave an older prefix. Compare it only
+        // once, then use the same file identities as the rest of the review.
+        for (path, complete) in fragments {
+            guard let part = entries[path], let full = entries[complete],
+                  part.size > 0, part.size < full.size else { throw invalid }
+            if previous?.entries[path] == part && previous?.entries[complete] == full { continue }
+            let source = try openFile(path), finished = try openFile(complete)
+            var remaining = part.size
+            while remaining > 0 {
+                let count = Int(min(remaining, 1_048_576))
+                guard let bytes = try source.read(upToCount: count), bytes.count == count,
+                      try finished.read(upToCount: count) == bytes else { throw invalid }
+                remaining -= Int64(count)
+            }
+        }
+    }
+
+    private func openFile(_ path: String) throws -> FileHandle {
+        let fd = open(directory.appendingPathComponent(path).path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw LocalSpeechError.invalidResponse }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              entries[path] == Entry(info) else { throw LocalSpeechError.invalidResponse }
+        return file
+    }
+
+    private func read(_ path: String) throws -> Data {
+        guard let size = entries[path]?.size, let data = try openFile(path).read(upToCount: Int(size)),
+              data.count == size else { throw LocalSpeechError.invalidResponse }
+        return data
+    }
+}
+
 @MainActor
 final class LocalModelLibrary: ObservableObject {
     struct Inspection: Decodable {
@@ -151,6 +361,7 @@ final class LocalModelLibrary: ObservableObject {
 
     private let root: URL
     private let helper: URL?
+    private let trash: (URL) throws -> Void
     private let configuration: URLSessionConfiguration?
     private(set) var port: Int
     private var voicebox: VoiceboxModelService?
@@ -172,7 +383,9 @@ final class LocalModelLibrary: ObservableObject {
     init(root: URL = LocalModelLibrary.supportRoot,
          helper: URL? = Bundle.main.url(forResource: "mlx-model-cache", withExtension: "py"),
          provider: LocalSpeechProvider = .mlxAudio, port: Int? = nil,
-         configuration: URLSessionConfiguration? = nil) {
+         configuration: URLSessionConfiguration? = nil,
+         trash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
+        self.trash = trash
         self.root = root
         self.helper = helper
         self.configuration = configuration
@@ -433,19 +646,22 @@ final class LocalModelLibrary: ObservableObject {
         return ReadError(fallback)
     }
 
-    func delete(_ model: LocalSpeechModel, sharingWith peer: LocalModelLibrary?,
+    func reviewRemoval(_ model: LocalSpeechModel, ready: @escaping (ModelRemoval) -> Void) {
+        perform(.inspect(model.id)) { [self] in
+            guard let repo = repository(for: model.id) else { throw LocalSpeechError.invalidResponse }
+            ready(try await ModelRemoval.review(model, repository: repo, root: root))
+        }
+    }
+
+    func delete(_ review: ModelRemoval, sharingWith peer: LocalModelLibrary?,
                 confirmIdle: @escaping (LocalModelLibrary?) throws -> Void) {
-        guard self.model(model.id) == model else { return }
-        let removal = Operation.delete(model.id)
-        perform(removal) { [self] in
-            let repository = repository(for: model.id)
-            guard repository != nil else {
-                throw ReadError("Could not confirm whether Voicebox is using the shared model. Check the service and try again.")
-            }
+        let model = review.model, repository = review.repository
+        guard self.model(model.id) == model, self.repository(for: model.id) == repository else { return }
+        perform(.delete(model.id)) { [self] in
             let voiceboxLibrary = provider == .voicebox ? self : peer
             let mlxLibrary = provider == .mlxAudio ? self : peer
             let shared: SharedCache
-            if let peer, let repository, let voiceboxLibrary, let mlxLibrary {
+            if let peer, let voiceboxLibrary, let mlxLibrary {
                 guard !peer.changingFiles(for: repository) else {
                     throw ReadError("Wait for the current download or deletion to finish.")
                 }
@@ -458,25 +674,59 @@ final class LocalModelLibrary: ObservableObject {
                 shared = .independent
             }
             let affected = shared.isShared ? peer : nil
-            try confirmIdle(affected)
-
-            if provider == .mlxAudio || shared.isShared, let mlxLibrary, let repository {
+            if let voicebox, !shared.isShared {
+                let cache = review.directory.deletingLastPathComponent().resolvingSymlinksInPath()
+                guard try await voicebox.cacheDirectory().path == cache.path else {
+                    throw ReadError("Voicebox could not identify its model folder.")
+                }
+            }
+            @MainActor func recheck() async throws {
+                guard try await ModelRemoval.review(model, repository: repository, root: root, previous: review) == review,
+                      self.model(model.id) == model, self.repository(for: model.id) == repository else {
+                    throw ReadError("Model files changed. Review the model again.")
+                }
+                try confirmIdle(affected)
+            }
+            try await recheck()
+            if provider == .mlxAudio || shared.isShared, let mlxLibrary {
                 let client = LocalSpeech(provider: .mlxAudio, port: mlxLibrary.port,
                                          configuration: mlxLibrary.configuration)
                 defer { client.close() }
                 try await client.unloadModel(repository: repository)
+                try confirmIdle(affected)
             }
-            try confirmIdle(affected)
-
-            if provider == .mlxAudio, case let .online(id, service) = shared, let repository {
-                // Let the service discard its prewarmed copy before deleting the shared files.
-                try await service.delete(id)
-                invalidateDeletedRepository(repository)
-                notice = "Deleted local files for \(model.name)."
+            let unloading: VoiceboxModelService?
+            let unloadID: String
+            if case let .online(id, service) = shared {
+                unloading = service
+                unloadID = id
             } else {
-                try await execute(removal)
+                unloading = voicebox
+                unloadID = model.id
             }
-            if let affected, let repository { affected.invalidateDeletedRepository(repository) }
+            var acknowledged = false
+            do {
+                try await unloading?.unload(unloadID, repository: repository)
+                acknowledged = true
+                try await recheck()
+                try review.checkForWriters(then: trash)
+            } catch {
+                if repository == LocalSpeechModel.qwenID, let unloading {
+                    // A lost response can follow a successful discard. Never
+                    // resume a rejected request or disturb a still-loaded model.
+                    if !acknowledged {
+                        guard !(error is ReadError), await unloading.acceleration() == .modelMissing else { throw error }
+                    }
+                    voiceboxLibrary?.invalidateReadiness()
+                    guard (try? await unloading.checkSharedQwen(resume: true))?.repaired == true else {
+                        throw ReadError("Could not remove the model. Check its files and restart Voicebox before using it again.")
+                    }
+                }
+                throw error
+            }
+            invalidateDeletedRepository(repository)
+            affected?.invalidateDeletedRepository(repository)
+            notice = "Moved \(model.name) to the Trash."
         }
     }
 
@@ -498,7 +748,7 @@ final class LocalModelLibrary: ObservableObject {
             guard directory.path == mlxDirectory.path else { return .independent }
             let catalog = try await voicebox.catalog()
             guard let entry = catalog.first(where: { $0.repoID == repository }) else {
-                if catalog.contains(where: { $0.repoID == nil }) {
+                if repository == LocalSpeechModel.qwenID || catalog.contains(where: { $0.repoID == nil }) {
                     throw ReadError("Could not confirm whether Voicebox is using the shared model. Check the service and try again.")
                 }
                 return .independent
@@ -632,9 +882,9 @@ final class LocalModelLibrary: ObservableObject {
             try await updateInstalled(["download", id, revision])
             guard model(id) != nil else { throw ReadError("The downloaded model could not be verified.") }
             notice = inspection?.id == id && inspection?.bytes == 0 ? "\(name(for: id)) is ready." : "\(name(for: id)) downloaded."
-        case .delete(let id):
-            try await updateInstalled(["delete", id])
-            notice = "Deleted local files for \(name(for: id))."
+        case .delete:
+            // Removal always requires the user-reviewed folder and idle checks.
+            throw LocalSpeechError.invalidResponse
         }
     }
 
@@ -685,14 +935,9 @@ final class LocalModelLibrary: ObservableObject {
                                     issue: issue, voiceLanguages: entry.model.voiceLanguages)
         case .download(let id, _):
             try await finishVoiceboxDownload(id, service: service)
-        case .delete(let id):
-            let name = name(for: id)
-            try await service.delete(id)
-            installed.removeAll { $0.id == id }
-            if repository(for: id) == LocalSpeechModel.qwenID { voiceboxAcceleration = nil }
-            do { try await updateVoiceboxCatalog(service) }
-            catch { refreshAfterOperation = true }
-            notice = "Deleted local files for \(name)."
+        case .delete:
+            // Removal always requires the user-reviewed folder and idle checks.
+            throw LocalSpeechError.invalidResponse
         }
     }
 

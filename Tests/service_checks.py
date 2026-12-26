@@ -466,14 +466,16 @@ fi
                 ("POST","/readtext/shared-qwen","speech",False),
                 ("POST","/models/download","speech",False),("DELETE","/models/kokoro","speech",False),
                 ("POST","/models/download/cancel","manage",True),("GET","/models/progress/kokoro","manage",True),
-                ("DELETE","/models/kokoro","manage",True),("GET","/unknown","manage",False)]:
+                ("DELETE","/models/kokoro","manage",False),
+                ("DELETE","/readtext/loaded-models/kokoro","speech",False),
+                ("DELETE","/readtext/loaded-models/kokoro","manage",True),("GET","/unknown","manage",False)]:
                 self.assertEqual(asyncio.run(call(method,path,pair[token]))==204,allowed)
                 self.assertEqual(asyncio.run(call(method,path,"")),403)
                 self.assertEqual(asyncio.run(call(method,path,pair[token],True)),403)
 
             app = module["protect"](accepted, "voicebox", pair, pending=lambda name: name == "kokoro")
-            self.assertEqual(asyncio.run(call("DELETE","/models/kokoro",pair["manage"])),409)
-            self.assertEqual(asyncio.run(call("DELETE","/models/other",pair["manage"])),204)
+            self.assertEqual(asyncio.run(call("DELETE","/readtext/loaded-models/kokoro",pair["manage"])),409)
+            self.assertEqual(asyncio.run(call("DELETE","/readtext/loaded-models/other",pair["manage"])),204)
             app = module["protect"](accepted, "voicebox", pair, pending=lambda name: name == "qwen-custom-voice-0.6B")
             self.assertEqual(asyncio.run(call("POST","/readtext/shared-qwen",pair["manage"])),409)
 
@@ -495,6 +497,21 @@ fi
 
         def make():
             return module["Lifetime"](owner, lambda: bool(busy), lambda: stops.append(1), Alarm)
+
+        def disconnect(life, commands=b""):
+            # Drive the actual pipe callback without a wall-clock wait for the idle timeout.
+            from unittest.mock import Mock
+            reader, writer = os.pipe()
+            with os.fdopen(reader, "rb"):
+                with os.fdopen(writer, "wb") as app:
+                    app.write(commands)
+                loop = Mock()
+                life.listen(loop, reader)
+                receive = loop.add_reader.call_args.args[1]
+                if commands:
+                    receive()
+                receive()  # EOF
+                loop.remove_reader.assert_called_once_with(reader)
 
         async def check():
             life = make()
@@ -520,7 +537,7 @@ fi
 
             life = make()
             life.begin(owner)
-            life.command(b"q")
+            disconnect(life, b"q")
             self.assertEqual(stops, [1])
             life.end()
             self.assertEqual(stops, [1,1])
@@ -531,15 +548,53 @@ fi
             life.command(b"q")
             self.assertEqual(stops, [1,1])
             self.assertTrue(alarms[-1].cancelled)
+
+            life = make()
+            life.begin(owner)
+            disconnect(life)
+            self.assertIsNone(life.timer)
+            busy.append(1)  # download or warm-up outlives the request
+            life.end()
+            self.assertEqual(life.timer.delay, 1)
+            busy.clear()
+            life.timer.fire()
+            self.assertEqual(life.timer.delay, 60)
+            self.assertEqual(stops, [1,1])
+            life.timer.fire()
+            self.assertEqual(stops, [1,1,1])
+
+            life = make()
+            life.command(b"i")
+            timer = life.timer
+            disconnect(life)
+            self.assertIs(life.timer, timer)  # preserve an existing deadline
+
+            life = make()
+            life.command(b"i")
+            disconnect(life, b"m")  # manual mode cancels an existing idle timer
+            self.assertIsNone(life.timer)
+            for client in (None, b"other"):
+                life = make()
+                disconnect(life, b"mh")  # automatic management was re-enabled
+                timer = life.timer
+                self.assertEqual(timer.delay, 60)
+                self.assertTrue(life.begin(client))
+                life.end()
+                self.assertTrue(timer.cancelled)
+                self.assertIsNone(life.timer)
+            self.assertEqual(stops, [1,1,1])
         asyncio.run(check())
 
     def test_control_pipe_and_shared_service(self):
         module = runpy.run_path(str(LOCAL/"managed.py"))
 
-        async def check(shared):
+        async def check(shared, abrupt=False):
             loop = asyncio.get_running_loop()
             stopped, started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
-            life = module["Lifetime"](b"app", lambda: False, stopped.set, loop.call_later)
+            def schedule(delay, action):
+                self.assertEqual(delay, 60)
+                return loop.call_soon(action)
+            life = module["Lifetime"](b"app", lambda: False, stopped.set, schedule)
 
             async def synth(scope, receive, send):
                 self.assertEqual(scope["headers"], [])
@@ -548,7 +603,7 @@ fi
                 await send(dict(type="http.response.start", status=200))
                 await send(dict(type="http.response.body", body=b""))
 
-            app = module["protect"](synth, "mlx", {"speech":"fixture"}, lifetime=life)
+            app = module["protect"](synth, "mlx", {"speech":"fixture", "manage":"manage"}, lifetime=life)
 
             async def request(client, key=b"fixture"):
                 status = []
@@ -556,32 +611,46 @@ fi
                     if "status" in message:
                         status.append(message["status"])
                 headers = [(b"authorization", b"Bearer "+key), (b"x-read-text-client", client)]
-                await app(dict(type="http", method="POST", path="/v1/audio/speech", headers=headers), None, send)
+                method, path = ("DELETE", "/v1/models") if key == b"manage" else ("POST", "/v1/audio/speech")
+                await app(dict(type="http", method=method, path=path, headers=headers), None, send)
                 return status
 
             self.assertEqual(await request(b"other", b"invalid"), [403])
             job = asyncio.create_task(request(b"other" if shared else b"app"))
             await asyncio.wait_for(started.wait(), 1)
+            self.assertEqual(await request(b"app", b"manage"), [409])
             reader, writer = os.pipe()
             try:
                 life.listen(loop, reader)
-                os.write(writer, b"ihq")
+                if abrupt:
+                    os.close(writer)
+                    writer = None
+                else:
+                    os.write(writer, b"ihq")
+                mode = b"i" if abrupt else b"q"
                 for _ in range(10):
-                    if life.mode == b"q":
+                    if life.mode == mode:
                         break
                     await asyncio.sleep(0)
-                self.assertEqual(life.mode, b"q")
+                self.assertEqual(life.mode, mode)
                 self.assertFalse(stopped.is_set())
                 release.set()
                 self.assertEqual(await job, [200])
+                if not shared:
+                    await asyncio.wait_for(stopped.wait(), 1)
+                else:
+                    self.assertEqual(await request(b"app", b"manage"), [409])
                 self.assertEqual(stopped.is_set(), not shared)
                 self.assertEqual(await request(b"app"), [200 if shared else 503])
             finally:
                 loop.remove_reader(reader)
                 os.close(reader)
-                os.close(writer)
+                if writer is not None:
+                    os.close(writer)
         asyncio.run(check(False))
         asyncio.run(check(True))
+        asyncio.run(check(False, abrupt=True))
+        asyncio.run(check(True, abrupt=True))
 
     def test_retried_weight_downloads(self):
         import fcntl
@@ -687,9 +756,14 @@ fi
             self.assertFalse(verify()["repaired"])
             token.unlink()
             outside.rename(token)
+            self.assertFalse(check(state, "fixture", revision, manifest, resume=True)["repaired"])
+            self.assertTrue(marker.exists())
             self.assertEqual(verify(), {"repaired": True, "missing_bytes": 0})
             self.assertFalse(marker.exists())
             self.assertFalse(verify()["repaired"])
+            self.assertTrue(check(state, "fixture", revision, manifest, resume=True)["repaired"])
+            token.write_bytes(b"wrong")
+            self.assertFalse(check(state, "fixture", revision, manifest, resume=True)["repaired"])
 
             # Build 41 finished the pinned snapshot but left no default ref.
             marker.touch()

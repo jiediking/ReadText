@@ -648,10 +648,13 @@ final class LocalSpeech: SpeechConnection {
             guard let http = response as? HTTPURLResponse else {
                 throw LocalSpeechError.unavailable(provider.label, port)
             }
+            if http.statusCode == 409 {
+                throw ReadError("The local service is busy or shared. Wait for reading or downloads to finish, then restart the service if needed.")
+            }
             guard http.statusCode == 204 || http.statusCode == 404 else {
                 throw ReadError("The local service could not unload this model (HTTP \(http.statusCode)).")
             }
-        } catch let error as URLError where error.code == .cannotConnectToHost || error.code == .notConnectedToInternet {
+        } catch let error as URLError where error.code == .cannotConnectToHost {
             // There is no running server holding this model.
         }
     }

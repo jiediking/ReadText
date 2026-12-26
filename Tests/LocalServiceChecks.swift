@@ -382,19 +382,69 @@ enum LocalServiceChecks {
         let qwenRepo = LocalSpeechModel.qwenID
         let kokoroRepo = LocalSpeechModel.kokoroID
         let voiceboxQwen = LocalSpeechModel.voiceboxQwen.id
-        let qwen = cache.appendingPathComponent(qwenRepo)
-        let kokoro = cache.appendingPathComponent(kokoroRepo)
-        let voiceboxKokoro = cache.appendingPathComponent("hexgrad/Kokoro-82M")
-        let log = cache.appendingPathComponent("deletions")
+        func directory(_ repo: String) -> URL {
+            cache.appendingPathComponent("models--" + repo.replacingOccurrences(of: "/", with: "--"))
+        }
+        let qwen = directory(qwenRepo)
+        let kokoro = directory(kokoroRepo)
+        let voiceboxKokoro = directory("hexgrad/Kokoro-82M")
+        let log = cache.appendingPathComponent("unloaded")
+        let revision = String(repeating: "a", count: 40)
+        let digest = String(repeating: "b", count: 64)
+        let config = String(repeating: "c", count: 40)
+        let tree = Data("""
+        {"format_version":1,"files":{"config.json":{"size":2,"blob_id":"\(config)"},
+        "model.safetensors":{"size":2,"blob_id":"\(config)","lfs_sha256":"\(digest)","lfs_size":2},
+        "README.md":{"size":17,"blob_id":"\(config)"}}}
+        """.utf8)
+        let record = Data("""
+        {"commit":"\(revision)","files":["config.json","model.safetensors"]}
+        """.utf8)
+        let locks = cache.appendingPathComponent(".locks/" + kokoro.lastPathComponent)
+        let lockPath = locks.appendingPathComponent(digest + ".lock").path
+        var moved = [String]()
+        var trashUnavailable = false
+        func trash(_ url: URL) throws {
+            if trashUnavailable { throw CocoaError(.fileWriteNoPermission) }
+            if url.path == kokoro.path {
+                let writer = open(lockPath, O_WRONLY | O_EXLOCK | O_NONBLOCK)
+                if writer >= 0 { close(writer) }
+                try LocalChecks.expect(writer < 0 && errno == EWOULDBLOCK, "Released the writer lock before the move")
+            }
+            try files.moveItem(at: url, to: root.appendingPathComponent(url.lastPathComponent))
+            moved.append(url.lastPathComponent)
+        }
+        let legacy = root.appendingPathComponent("legacy")
+        let resumed = root.appendingPathComponent("resumed")
+        let lostReply = root.appendingPathComponent("lost-reply")
+        let hiddenQwen = root.appendingPathComponent("hidden-qwen")
+        let unreachableMLX = root.appendingPathComponent("unreachable-mlx")
         let downloading = root.appendingPathComponent("downloading")
         let marker = root.appendingPathComponent("downloading-main")
         let transfer = root.appendingPathComponent("voicebox-request")
         let unknown = root.appendingPathComponent("unknown-cache")
         let offline = root.appendingPathComponent("offline")
         for model in [qwen, kokoro, voiceboxKokoro] {
-            try files.createDirectory(at: model.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data().write(to: model)
+            let snapshot = model.appendingPathComponent("snapshots/" + revision)
+            try files.createDirectory(at: snapshot, withIntermediateDirectories: true)
+            try files.createDirectory(at: model.appendingPathComponent("refs"), withIntermediateDirectories: true)
+            try files.createDirectory(at: model.appendingPathComponent("blobs"), withIntermediateDirectories: true)
+            try Data(revision.utf8).write(to: model.appendingPathComponent("refs/main"))
+            try Data([7, 8]).write(to: model.appendingPathComponent("blobs/" + digest))
+            try Data("{}".utf8).write(to: model.appendingPathComponent("blobs/" + config))
+            try files.createSymbolicLink(atPath: snapshot.appendingPathComponent("config.json").path,
+                                         withDestinationPath: "../../blobs/" + config)
+            let weight = model == voiceboxKokoro ? "kokoro-v1_0.pth" : "model.safetensors"
+            try files.createSymbolicLink(atPath: snapshot.appendingPathComponent(weight).path,
+                                         withDestinationPath: "../../blobs/" + digest)
+            if model != voiceboxKokoro {
+                try files.createDirectory(at: model.appendingPathComponent("trees"), withIntermediateDirectories: true)
+                try tree.write(to: model.appendingPathComponent("trees/\(revision).json"))
+            }
         }
+        try files.createDirectory(at: qwen.appendingPathComponent(".voicebox"), withIntermediateDirectories: true)
+        let verified = qwen.appendingPathComponent(".voicebox/verified-main.json")
+        try record.write(to: verified)
         let bin = root.appendingPathComponent("mlx/v2/venv/bin", isDirectory: true)
         try files.createDirectory(at: bin, withIntermediateDirectories: true)
         let interpreter = bin.appendingPathComponent("python")
@@ -414,16 +464,13 @@ enum LocalServiceChecks {
                 echo '{"error":"[Errno 28] No space left on device"}'
                 exit 1
             fi
-            touch "$1/$3"
-        fi
-        if [ "$2" = delete ]; then
-            /bin/rm "$1/$3" || exit 1
-            printf '%s\n' "$3" >> "$1/deletions"
+            mkdir "$1/\(qwen.lastPathComponent)" || exit 1
         fi
         printf '{"models":['
         separator=''
         for id in '\(qwenRepo)' '\(kokoroRepo)'; do
-            if [ -f "$1/$id" ]; then
+            folder=$(printf '%s' "$id" | sed 's|/|--|')
+            if [ -d "$1/models--$folder" ]; then
                 printf '%s{"id":"%s","kind":"test","bytes":1,"voices":[{"id":"test"}]}' "$separator" "$id"
                 separator=','
             fi
@@ -438,6 +485,8 @@ enum LocalServiceChecks {
             switch (request.httpMethod, request.url?.path) {
             case ("GET", "/"): return json(["message": "MLX Audio API server"])
             case ("GET", "/health"): return json(["status": "healthy", "backend_type": "mlx"])
+            case ("GET", "/readtext/stream"):
+                return json(["model": voiceboxQwen, "state": files.fileExists(atPath: log.path) ? "model_missing" : "ready"])
             case ("GET", "/system/readiness"):
                 return json(["capabilities": [["id": "speech", "model_name": voiceboxQwen,
                     "state": "not_downloaded", "size_mb": 900_000_000]]])
@@ -445,6 +494,10 @@ enum LocalServiceChecks {
                 try? Data().write(to: transfer)
                 return .reply(500, Data())
             case ("POST", "/readtext/shared-qwen"):
+                if request.url?.query == "resume=true" {
+                    try? Data().write(to: resumed)
+                    return json(["repaired": true])
+                }
                 guard files.fileExists(atPath: marker.path) else { return .reply(404, Data()) }
                 if !files.fileExists(atPath: qwen.path) { return json(["missing_bytes": 42, "repaired": false]) }
                 try? files.removeItem(at: marker)
@@ -456,19 +509,23 @@ enum LocalServiceChecks {
                 return json(["models": [(voiceboxQwen, qwenRepo, qwen), ("kokoro", "hexgrad/Kokoro-82M", voiceboxKokoro)].map { id, repo, file in
                     ["model_name": id, "display_name": id, "hf_repo_id": repo, "engine": id,
                      "downloaded": files.fileExists(atPath: file.path) &&
-                        !(id == voiceboxQwen && files.fileExists(atPath: marker.path)), "available": true,
+                        !(id == voiceboxQwen && files.fileExists(atPath: marker.path)),
+                     "available": !(id == voiceboxQwen && files.fileExists(atPath: hiddenQwen.path)),
                      "downloading": id == voiceboxQwen && files.fileExists(atPath: downloading.path)] as [String: Any]
                 }])
             case ("GET", "/v1/audio/voices"):
                 return json(["data": [voiceboxQwen, "kokoro"].map {
                     ["id": "\($0):test", "name": "Test", "engine": $0, "kind": "preset", "source": "engine"]
                 }])
-            case ("DELETE", "/v1/models"): return .reply(204, Data())
-            case ("DELETE", "/models/\(voiceboxQwen)"):
+            case ("DELETE", "/v1/models"):
+                return files.fileExists(atPath: unreachableMLX.path) ? .failure(.notConnectedToInternet) : .reply(204, Data())
+            case ("DELETE", "/readtext/loaded-models/\(voiceboxQwen)"):
+                guard !files.fileExists(atPath: legacy.path),
+                      request.url?.query?.removingPercentEncoding == "repository=" + qwenRepo else { return .reply(403, Data()) }
                 do {
-                    try files.removeItem(at: qwen)
                     try Data("\(qwenRepo)\n".utf8).write(to: log)
-                    return .reply(200, Data())
+                    if files.fileExists(atPath: lostReply.path) { return .failure(.networkConnectionLost) }
+                    return json(["repository": qwenRepo])
                 } catch { return .reply(404, Data()) }
             default: return .reply(404, Data())
             }
@@ -480,8 +537,8 @@ enum LocalServiceChecks {
         defer { for (key, value) in previous { defaults.set(value, forKey: key) } }
         defaults.set("local", forKey: "speechSource")
         defaults.set(["mlxAudio": 47897, "voicebox": 47898], forKey: "localSpeechPorts")
-        let mlx = LocalModelLibrary(root: root, helper: helper, port: 47897, configuration: ServiceFixture.configuration())
-        let voicebox = LocalModelLibrary(root: root, provider: .voicebox, port: 47898, configuration: ServiceFixture.configuration())
+        let mlx = LocalModelLibrary(root: root, helper: helper, port: 47897, configuration: ServiceFixture.configuration(), trash: trash)
+        let voicebox = LocalModelLibrary(root: root, provider: .voicebox, port: 47898, configuration: ServiceFixture.configuration(), trash: trash)
         let pending = LocalModelLibrary(root: root, helper: helper, port: 47897, configuration: ServiceFixture.configuration())
         pending.refresh()
         do {
@@ -498,13 +555,24 @@ enum LocalServiceChecks {
         try await wait { voicebox.operation == nil }
         let cold = Reader(mlxModels: mlx, voiceboxModels: voicebox)
         guard let selected = voicebox.model(voiceboxQwen) else { throw ReadError("Missing Voicebox fixture") }
-        cold.deleteLocalModel(selected, in: voicebox)
+        func review(_ library: LocalModelLibrary, _ model: LocalSpeechModel) async throws -> ModelRemoval {
+            var review: ModelRemoval?
+            library.reviewRemoval(model) { review = $0 }
+            try await wait { library.operation == nil }
+            guard let review else { throw ReadError("Could not inspect a managed model") }
+            return review
+        }
+        let selectedReview = try await review(voicebox, selected)
+        try LocalChecks.expect(selectedReview.bytes == 44 + tree.count + record.count, "Size must count each blob once")
+        guard let legacyModel = voicebox.model("kokoro") else { throw ReadError("Missing Kokoro fixture") }
+        _ = try await review(voicebox, legacyModel)
+        cold.deleteLocalModel(selectedReview, in: voicebox)
         try await wait { voicebox.operation == nil && mlx.operation == nil }
         try LocalChecks.expect(files.fileExists(atPath: qwen.path),
                                "A cold MLX catalog lost its default model")
         defaults.set("missing-model", forKey: "mlxSpeechModel")
         let stale = Reader(mlxModels: mlx, voiceboxModels: voicebox)
-        stale.deleteLocalModel(selected, in: voicebox)
+        stale.deleteLocalModel(selectedReview, in: voicebox)
         try await wait { voicebox.operation == nil && mlx.operation == nil }
         try LocalChecks.expect(files.fileExists(atPath: qwen.path), "A stale preference bypassed the fallback")
         print("PASS cold and stale peer preferences protect the shared default")
@@ -521,7 +589,7 @@ enum LocalServiceChecks {
             defaults.set(voiceboxChoice, forKey: "voiceboxSpeechModel")
             let reader = Reader(mlxModels: mlx, voiceboxModels: voicebox)
             guard let model = library.model(id) else { throw ReadError("The test model is missing.") }
-            reader.deleteLocalModel(model, in: library)
+            reader.deleteLocalModel(try await review(library, model), in: library)
             try await wait { mlx.operation == nil && voicebox.operation == nil }
         }
 
@@ -530,6 +598,115 @@ enum LocalServiceChecks {
         try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "missing-model")
         try LocalChecks.expect(files.fileExists(atPath: qwen.path), "MLX Audio deleted Voicebox's fallback Qwen weights")
 
+        guard let independent = mlx.model(kokoroRepo) else { throw ReadError("Missing MLX test model") }
+        let reviewed = try await review(mlx, independent)
+        let snapshot = kokoro.appendingPathComponent("snapshots/" + revision)
+        func expectBlocked(_ reason: String) async throws {
+            var allowed = false
+            mlx.reviewRemoval(independent) { _ in allowed = true }
+            try await wait { mlx.operation == nil }
+            try LocalChecks.expect(!allowed && mlx.failure != nil && moved.isEmpty, reason)
+        }
+        try files.createDirectory(at: locks, withIntermediateDirectories: true)
+        let writer = open(lockPath, O_WRONLY | O_CREAT | O_EXLOCK | O_NONBLOCK, 0o600)
+        guard writer >= 0 else { throw ReadError("Could not lock the model fixture") }
+        do {
+            defer { close(writer) }
+            try await expectBlocked("Active download allowed removal")
+        }
+        let otherCache = root.appendingPathComponent("other-cache")
+        try files.moveItem(at: cache, to: otherCache)
+        try files.createSymbolicLink(at: cache, withDestinationURL: otherCache)
+        try await expectBlocked("Redirected cache allowed removal")
+        try files.removeItem(at: cache)
+        try files.moveItem(at: otherCache, to: cache)
+        let other = "snapshots/" + String(repeating: "c", count: 40)
+        for path in ["notes.txt", "snapshots/" + revision + "/personal.mp3", "blobs/" + digest + ".incomplete", other] {
+            let extra = kokoro.appendingPathComponent(path)
+            if path == other { try files.createDirectory(at: extra, withIntermediateDirectories: true) }
+            else { try Data("personal".utf8).write(to: extra) }
+            try await expectBlocked("Unrecognized model contents allowed removal")
+            try files.removeItem(at: extra)
+        }
+        let link = snapshot.appendingPathComponent("sample.wav")
+        try files.createSymbolicLink(at: link, withDestinationURL: root)
+        try await expectBlocked("An outside link was accepted")
+        try files.removeItem(at: link)
+        try files.createSymbolicLink(atPath: link.path, withDestinationPath: "../../blobs/" + digest)
+        try await expectBlocked("A link absent from the cached tree was accepted")
+        try files.removeItem(at: link)
+        let treePath = kokoro.appendingPathComponent("trees/\(revision).json")
+        try Data("personal".utf8).write(to: treePath)
+        try await expectBlocked("An unrelated file in place of a tree was accepted")
+        try tree.write(to: treePath)
+        let blob = kokoro.appendingPathComponent("blobs/" + digest)
+        try Data([7]).write(to: blob)
+        try await expectBlocked("Truncated weights were accepted")
+        try Data([7, 8]).write(to: blob)
+        let ref = kokoro.appendingPathComponent("refs/main")
+        try files.removeItem(at: ref)
+        try await expectBlocked("A snapshot with no current revision was accepted")
+        try Data(revision.utf8).write(to: ref)
+        let fragment = kokoro.appendingPathComponent("blobs/" + digest + ".12345678.incomplete")
+        try Data([8]).write(to: fragment)
+        try await expectBlocked("Mismatched partial content was accepted")
+        try Data([7]).write(to: fragment)
+        _ = try await review(mlx, independent)
+        try Data("{}".utf8).write(to: verified)
+        var invalidRecordAccepted = false
+        voicebox.reviewRemoval(selected) { _ in invalidRecordAccepted = true }
+        try await wait { voicebox.operation == nil }
+        try LocalChecks.expect(!invalidRecordAccepted && voicebox.failure != nil, "Bad Voicebox record accepted")
+        try record.write(to: verified)
+        defaults.set("mlxAudio", forKey: "localSpeechProvider")
+        defaults.set(qwenRepo, forKey: "mlxSpeechModel")
+        let reader = Reader(mlxModels: mlx, voiceboxModels: voicebox)
+        reader.folder = snapshot
+        reader.deleteLocalModel(try await review(mlx, independent), in: mlx)
+        try await wait { mlx.operation == nil }
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty, "An export folder was moved")
+        reader.folder = nil
+        try Data().write(to: unreachableMLX)
+        reader.deleteLocalModel(try await review(mlx, independent), in: mlx)
+        try await wait { mlx.operation == nil }
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty, "An ambiguous connection error allowed removal")
+        try files.removeItem(at: unreachableMLX)
+        reader.deleteLocalModel(reviewed, in: mlx)
+        try await wait { mlx.operation == nil }
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty, "Stale folder review was accepted")
+        let backup = root.appendingPathComponent("saved-model")
+        for swap in [false, true] {
+            let export = (swap ? kokoro : snapshot).appendingPathComponent("personal.mp3")
+            var checks = 0
+            mlx.delete(try await review(mlx, independent), sharingWith: nil) { _ in
+                checks += 1
+                if checks == 3 { // Last idle check after unloading and rescanning.
+                    if swap {
+                        try files.moveItem(at: kokoro, to: backup)
+                        try files.createDirectory(at: kokoro, withIntermediateDirectories: false)
+                    }
+                    try Data([42]).write(to: export)
+                }
+            }
+            try await wait { mlx.operation == nil }
+            try LocalChecks.expect(mlx.failure != nil && moved.isEmpty && files.fileExists(atPath: export.path),
+                                   "A changed folder was moved")
+            try files.removeItem(at: export)
+            if swap {
+                try files.removeItem(at: kokoro)
+                try files.moveItem(at: backup, to: kokoro)
+            }
+        }
+        print("PASS model removal protects personal files, exports, multiple revisions, downloads and stale reviews")
+
+        try Data().write(to: hiddenQwen)
+        try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty, "Incomplete peer catalog allowed shared deletion")
+        try files.removeItem(at: hiddenQwen)
+        try Data().write(to: marker)
+        try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: voiceboxQwen)
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty, "A selected but temporarily unavailable peer model was removed")
+        try files.removeItem(at: marker)
         try Data().write(to: downloading)
         try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
         try LocalChecks.expect(files.fileExists(atPath: qwen.path), "A Voicebox download in progress lost its weights")
@@ -543,13 +720,31 @@ enum LocalServiceChecks {
         try LocalChecks.expect(files.fileExists(atPath: qwen.path), "An offline peer was treated as independent")
         try files.removeItem(at: offline)
 
+        try Data().write(to: legacy)
+        try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty && !files.fileExists(atPath: log.path),
+                               "An older Voicebox service allowed unsafe deletion")
+        try files.removeItem(at: legacy)
+        try Data().write(to: lostReply)
+        try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
+        try LocalChecks.expect(mlx.failure != nil && moved.isEmpty && files.fileExists(atPath: resumed.path),
+                               "A lost unload reply left Voicebox without its model")
+        try files.removeItem(at: lostReply)
+        try files.removeItem(at: resumed)
+        trashUnavailable = true
+        try await delete(from: voicebox, id: voiceboxQwen, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
+        try LocalChecks.expect(voicebox.failure != nil && moved.isEmpty && files.fileExists(atPath: qwen.path)
+                               && files.fileExists(atPath: resumed.path), "Trash failure lost the model or its warm-up")
+        trashUnavailable = false
+        try files.removeItem(at: log)
         try await delete(from: mlx, id: qwenRepo, mlxChoice: kokoroRepo, voiceboxChoice: "kokoro")
         let deletions = try String(contentsOf: log, encoding: .utf8)
         try LocalChecks.expect(!files.fileExists(atPath: qwen.path) && deletions == "\(qwenRepo)\n" &&
                                mlx.model(qwenRepo) == nil && voicebox.model(voiceboxQwen) == nil,
                                "Idle shared weights were not deleted once and refreshed in both lists")
         try await delete(from: mlx, id: kokoroRepo, mlxChoice: qwenRepo, voiceboxChoice: "kokoro")
-        try LocalChecks.expect(!files.fileExists(atPath: kokoro.path) && files.fileExists(atPath: voiceboxKokoro.path),
+        try LocalChecks.expect(!files.fileExists(atPath: kokoro.path) && files.fileExists(atPath: voiceboxKokoro.path)
+                               && moved == [qwen.lastPathComponent, kokoro.lastPathComponent],
                                "An independent Kokoro repository was blocked or its sibling was removed")
 
         defaults.set("mlxAudio", forKey: "localSpeechProvider")
@@ -831,6 +1026,11 @@ extension LocalServiceChecks {
         try LocalChecks.expect(Set(reasons).count == 7, "Lost a specific installation failure")
         let bin = dir.appendingPathComponent("venv/bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let alias = root.appendingPathComponent("audio")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: bin)
+        try LocalChecks.expect(Reader.containsAudioFolder(alias, in: dir) && Reader.containsAudioFolder(dir, in: dir)
+            && !Reader.containsAudioFolder(dir.appendingPathExtension("other"), in: dir),
+            "Runtime protection missed an export alias or blocked a sibling folder")
         try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("python"),
                                                    withDestinationURL: URL(fileURLWithPath: "/usr/bin/true"))
         let stamp = dir.appendingPathComponent("provisioned")
@@ -1160,8 +1360,14 @@ extension LocalServiceChecks {
         try LocalChecks.expect(local.commands.suffix(2) == [.keep, .idle], "Model work did not reset the idle clock")
         manager.activate(.voicebox, port: vb, automatic: false)
         try await manager.ensure(.voicebox, port: vb)
+        try LocalChecks.expect(local.commands.last == .manual, "Manual mode left an idle service scheduled to exit")
+        manager.activate(.mlxAudio, port: mlx, automatic: true)
+        try await manager.ensure(.mlxAudio, port: mlx)
+        manager.activate(.mlxAudio, port: mlx, automatic: false)
+        try await manager.ensure(.mlxAudio, port: mlx)
         manager.shutdown()
-        try LocalChecks.expect(local.commands.last == .keep && !local.commands.contains(.quit), "Manual mode stopped a service")
+        try LocalChecks.expect(local.commands.suffix(3) == [.manual, .keep, .manual] && !local.commands.contains(.quit),
+                               "Manual handoff or resuming automatic management lost the service lifetime policy")
 
         let other = Services()
         let app = other.manager()

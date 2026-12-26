@@ -11,6 +11,17 @@
 
 "Could not verify %@. Stop the old service and check its port." = "Could not verify %@. Stop the old service and check its port.";
 "Model: %@ · %@" = "Model: %@ · %@";
+"Remove Model…" = "Remove Model…";
+"Move to Trash" = "Move to Trash";
+"Move Model Folder to Trash?" = "Move Model Folder to Trash?";
+"This moves the whole model folder. Disk space is freed when you empty the Trash." = "This moves the whole model folder. Disk space is freed when you empty the Trash.";
+"Could not verify the model folder. Check for multiple versions, unexpected files or links, or unfinished downloads." = "Could not verify the model folder. Check for multiple versions, unexpected files or links, or unfinished downloads.";
+"Model files changed. Review the model again." = "Model files changed. Review the model again.";
+"Finish any export and choose an audio folder outside the service folder." = "Finish any export and choose an audio folder outside the service folder.";
+"Finish any export and choose an audio folder outside this model folder." = "Finish any export and choose an audio folder outside this model folder.";
+"Restart Voicebox with this version of Read Text before removing model files." = "Restart Voicebox with this version of Read Text before removing model files.";
+"The local service is busy or shared. Wait for reading or downloads to finish, then restart the service if needed." = "The local service is busy or shared. Wait for reading or downloads to finish, then restart the service if needed.";
+"Could not remove the model. Check its files and restart Voicebox before using it again." = "Could not remove the model. Check its files and restart Voicebox before using it again.";
 "%@ · Incomplete" = "%@ · Incomplete";
 "Check Files" = "Check Files";
 "The local service response exceeded its size limit." = "The local service response exceeded its size limit.";
@@ -61,6 +72,7 @@
 "Could not prepare the runtime. Check the installation folder and retry." = "Could not prepare the runtime. Check the installation folder and retry.";
 "Could not install speech components. Check your connection and free space, then retry." = "Could not install speech components. Check your connection and free space, then retry.";
 "Speech components failed their final check. Retry the installation." = "Speech components failed their final check. Retry the installation.";
+"Move saved MP3 files out of the service folder and retry." = "Move saved MP3 files out of the service folder and retry.";
 "Could not check free space. Check the installation folder and retry." = "Could not check free space. Check the installation folder and retry.";
 "Checking speech components before first use…" = "Checking speech components before first use…";
 "Retry Installation" = "Retry Installation";

@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import shutil
 import sys
 import tempfile
 from threading import Lock
@@ -421,10 +420,6 @@ def main():
     if action == "download":
         emit(**installed(download(sys.argv[3], sys.argv[4])))
         return
-    elif action == "delete":
-        repo = sys.argv[3]
-        from_cache(repo)
-        shutil.rmtree(repo_folder(repo))
     elif action != "list":
         raise ValueError("Unknown model operation.")
     emit(**installed())

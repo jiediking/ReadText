@@ -348,6 +348,7 @@ final class Reader: ObservableObject {
         case 14: "The Voicebox component is missing. Reinstall Read Text."
         case 15: "Could not install speech components. Check your connection and free space, then retry."
         case 16: "Speech components failed their final check. Retry the installation."
+        case 17: "Move saved MP3 files out of the service folder and retry."
         default: "Installation failed. Check your connection and free space, then retry."
         }
     }
@@ -366,6 +367,13 @@ final class Reader: ObservableObject {
 
     private enum InstallationAction: String { case prepare, repair, update }
 
+    static func containsAudioFolder(_ folder: URL?, in directory: URL) -> Bool {
+        guard let folder else { return false }
+        let path = folder.resolvingSymlinksInPath().path.lowercased()
+        let parent = directory.resolvingSymlinksInPath().path.lowercased()
+        return path == parent || path.hasPrefix(parent + "/")
+    }
+
     private func beginInstallation(_ action: InstallationAction) {
         switch action {
         case .prepare: guard canOfferInstallation && !canOfferRepair else { return }
@@ -378,7 +386,12 @@ final class Reader: ObservableObject {
                                               subdirectory: "LocalSpeech") else { return }
         let provider = localProvider
         installationCancelled = false
-        guard let available = LocalModelLibrary.availableBytes(at: LocalRuntime.directory(provider)) else {
+        let runtime = LocalRuntime.directory(provider)
+        guard !exporting, !Self.containsAudioFolder(folder, in: runtime) else {
+            installError = "Finish any export and choose an audio folder outside the service folder."
+            return
+        }
+        guard let available = LocalModelLibrary.availableBytes(at: runtime) else {
             installError = "Could not check free space. Check the installation folder and retry."
             return
         }
@@ -656,11 +669,15 @@ final class Reader: ObservableObject {
         return true
     }
 
-    func deleteLocalModel(_ model: LocalSpeechModel, in library: LocalModelLibrary) {
-        guard canChangeLocalModel, library === localModels else { return }
-        library.delete(model, sharingWith: sharingLibrary(for: model, in: library)) { [weak self] peer in
-            guard let self, self.canChangeLocalModel, self.localModels === library else {
+    func deleteLocalModel(_ review: ModelRemoval, in library: LocalModelLibrary) {
+        let model = review.model
+        guard canChangeLocalModel, !preparingReading, library === localModels else { return }
+        library.delete(review, sharingWith: sharingLibrary(for: model, in: library)) { [weak self] peer in
+            guard let self, self.canChangeLocalModel, !self.preparingReading, self.localModels === library else {
                 throw ReadError("Stop reading or previewing before deleting local model files.")
+            }
+            if self.exporting || Self.containsAudioFolder(self.folder, in: review.directory) {
+                throw ReadError("Finish any export and choose an audio folder outside this model folder.")
             }
             let repo = library.repository(for: model.id)
             if let active = self.activeLocalModel(in: library),
@@ -671,8 +688,10 @@ final class Reader: ObservableObject {
                 guard peer.catalogState == .ready else {
                     throw ReadError("Could not confirm whether Voicebox is using the shared model. Check the service and try again.")
                 }
+                // A service can temporarily omit its selected model from the downloaded list.
+                let saved = peer.provider == .mlxAudio ? self.mlxModelID : self.voiceboxModelID
                 let choice = self.activeLocalModel(in: peer)?.id
-                if let choice, peer.repository(for: choice) == repo {
+                if peer.repository(for: saved) == repo || choice.flatMap(peer.repository(for:)) == repo {
                     throw ReadError("Select another model in \(peer.provider.label) before deleting these files.")
                 }
                 if peer.changingFiles(for: repo) {
@@ -1744,6 +1763,10 @@ final class Reader: ObservableObject {
             }
             let result: ExportResult
             do {
+                if installer != nil, Self.containsAudioFolder(target.file.deletingLastPathComponent(),
+                                                               in: LocalRuntime.directory(localProvider)) {
+                    throw MP3ExportError.destinationUnavailable
+                }
                 let file = try await Task.detached(priority: .utility) {
                     try recording.export(to: target.file, replacingExisting: target.replacingExisting, encoder: encoder)
                 }.value

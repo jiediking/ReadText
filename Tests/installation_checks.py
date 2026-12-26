@@ -1,4 +1,5 @@
 """Managed installer tests. Temporary services, no external downloads."""
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -25,6 +26,7 @@ class Installation(unittest.TestCase):
         self.resources.mkdir(parents=True)
         for name in ("read-text-local.sh", "portable-python.sh", "runtime-version"):
             shutil.copyfile(RESOURCES/name, self.resources/name)
+        (self.resources/"mlx-requirements.txt").write_text("fixture\n")
         self.launcher = self.resources/"read-text-local.sh"
         self.env = dict(HOME=str(root), READTEXT_LOCAL_ROOT=str(root), PATH="/bin:/usr/bin")
         payload = self.resources/"native/python"
@@ -41,16 +43,22 @@ class Installation(unittest.TestCase):
         self.python.write_text(r'''#!/bin/zsh -f
 case "$*" in
     *"defer-imports.py voicebox"*) [[ "$FAIL_PATCH" == 1 ]] && exit 9 ;;
+    *"runtime-check.py "*" --managed") [[ "$FAIL_CHECK" == 1 ]] && exit 9 ;;
     *"managed.py mlx 0"*|*"managed.py voicebox 0"*)
         [[ "$HOME" == "$TMPDIR"* && "$HF_HUB_CACHE" == "$TMPDIR"* && "$HF_HUB_OFFLINE" == 1 ]] || exit 7
         [[ -d .repair-previous && ! -e provisioned ]] || exit 8
         [[ "$FAIL_HEALTH" == 1 ]] && exit 9
+        if [[ "$LATE_EXPORT" == 1 ]]; then print audio > .repair-previous/venv/late.mp3; fi
         touch verified ;;
     *"-m venv"*) dir="${@[-1]}"; mkdir -p "$dir/bin"; cp "$0" "$dir/bin/python" ;;
     *"--help"*) echo 'off, raw]' ;;
     *"-m pip"*"install"*)
         print 'Progress 2048 of 4096'
         print 'sensitive installer output'
+        # Record which service pins would be installed, without contacting PyPI.
+        case "${@[-1]}" in
+            */mlx-requirements.txt|*/dependencies.txt) cp "${@[-1]}" venv/installed-pins || exit 9 ;;
+        esac
         if [[ "$HOLD" == pip ]]; then
             touch "$TMPDIR/unpacked" "$HOME/running"
             exec sleep 12
@@ -118,8 +126,32 @@ exit 0
         self.assertFalse(self.python.exists())
         self.assertFalse((runtime/".repair-previous").exists())
 
+    def check_repair_after_update(self, provider):
+        # An older app brings its own dependency list. A failed repair must
+        # restore the updated runtime, and neither outcome may revert user data.
+        runtime = self.root/provider/"v2"
+        installed = runtime/"venv/installed-pins"
+        self.assertEqual(installed.read_text(), "fixture\n")
+        manifest = self.resources/f"{provider}-requirements.txt"
+        manifest.write_text("previous\n")
+        keep = [self.root/"models/shared", runtime/"identity/pair.json", self.root/"voicebox/v2/data/voice.db"]
+        for path in keep:
+            path.write_bytes(b"changed after update")
+        for failed in (True, False):
+            status, steps, error = self.run_install(provider, action="repair", FAIL_CHECK="1" if failed else "")
+            self.assertEqual(status, 16 if failed else 0, error)
+            self.assertIn("repairing", steps)
+            self.assertEqual(installed.read_text(), "fixture\n" if failed else "previous\n")
+            self.assertEqual((runtime/"provisioned").read_text().strip(), "2")
+            self.assertFalse((runtime/".repair-previous").exists())
+            for path in keep:
+                self.assertEqual(path.read_bytes(), b"changed after update")
+
     def test_update_rollback_and_commit(self):
         runtime = self.root/"mlx/v2"
+        unrelated = runtime/"voicebox-0.7.2/recording.mp3"
+        unrelated.parent.mkdir()
+        unrelated.write_bytes(b"keep")
         (runtime/"venv/bin").mkdir(parents=True)
         shutil.copy(self.python, runtime/"venv/bin/python")
         (runtime/"venv/original").touch()
@@ -142,6 +174,59 @@ exit 0
         self.assertTrue((runtime/"provisioned").exists())
         for path in ("models/shared", "voicebox/v2/data/voice.db", "mlx/v2/identity/pair.json"):
             self.assertEqual((self.root/path).read_bytes(), b"keep")
+        self.check_repair_after_update("mlx")
+        self.assertEqual(unrelated.read_bytes(), b"keep")
+
+    def test_interrupted_repair_preserves_both_copies(self):
+        runtime = self.root/"mlx/v2"
+        previous = runtime/".repair-previous"
+        (previous/"venv/bin").mkdir(parents=True)
+        shutil.copy(self.python, previous/"venv/bin/python")
+        (previous/"provisioned").write_text("2")
+        marker = previous/".readtext-backup"
+        current = runtime/"venv/notes"
+        current.parent.mkdir()
+        current.write_text("keep")
+        marker.symlink_to(runtime/"identity/pair.json")
+        self.assertEqual(self.run_install("mlx")[0], 13)
+        self.assertEqual(current.read_text(), "keep")
+        marker.unlink()
+        marker.touch()
+        (previous/"personal").touch()
+        self.assertEqual(self.run_install("mlx")[0], 13)
+        self.assertEqual(current.read_text(), "keep")
+        (previous/"personal").unlink()
+        self.assertEqual(self.run_install("mlx")[0], 0)
+        self.assertTrue((runtime/"venv/bin/python").is_file())
+        self.assertFalse(previous.exists())
+        saved, = runtime.glob("incomplete.*/venv/notes")
+        self.assertEqual(saved.read_text(), "keep")
+
+    def test_redirected_runtime(self):
+        runtime = self.root/"mlx/v2"
+        outside = self.root/"outside"
+        runtime.rename(outside)
+        runtime.symlink_to(outside)
+        self.assertEqual(self.run_install("mlx", action="repair")[0], 13)
+        self.assertEqual(list(outside.iterdir()), [outside/"identity"])
+
+    def test_repair_keeps_unrecognized_folder_and_old_exports(self):
+        runtime = self.root/"mlx/v2"
+        personal = runtime/"venv/notes"
+        personal.parent.mkdir()
+        personal.write_bytes(b"keep")
+        self.assertEqual(self.run_install("mlx", action="repair")[0], 0)
+        saved, = runtime.glob("incomplete.*/venv/notes")
+        self.assertEqual(saved.read_bytes(), b"keep")
+        exported = runtime/"venv/.old export.MP3"
+        exported.write_bytes(b"audio")
+        self.assertEqual(self.run_install("mlx", action="update")[0], 17)
+        self.assertEqual(exported.read_bytes(), b"audio")
+        self.assertTrue((runtime/"provisioned").exists())
+        self.assertFalse((runtime/".repair-previous").exists())
+        exported.unlink()
+        self.assertEqual(self.run_install("mlx", action="update", LATE_EXPORT="1")[0], 17)
+        self.assertEqual((runtime/"venv/late.mp3").read_text(), "audio\n")
 
     def test_unexpected_installer_files(self):
         self.voicebox_components()
@@ -199,6 +284,17 @@ exit 0
         (runtime/"streaming/original").touch()
         (runtime/"venv/readtext-receipt.json").write_bytes(b"old receipt")
         (runtime/"provisioned").write_text("2")
+        site = runtime/"venv/lib/python3.12/site-packages"
+        sample = site/"gradio/sample.mp3"
+        record = site/"gradio-1.dist-info/RECORD"
+        sample.parent.mkdir(parents=True)
+        record.parent.mkdir()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(b"sample").digest()).decode().rstrip("=")
+        record.write_bytes(f"gradio/sample.mp3,sha256={digest},6\r\n".encode())
+        sample.write_bytes(b"custom")
+        self.assertEqual(self.run_install("voicebox", action="update")[0], 17)
+        self.assertEqual(sample.read_bytes(), b"custom")
+        sample.write_bytes(b"sample")
         # A leftover staging name must not redirect the new version stamp.
         (runtime/"provisioned.part").symlink_to(runtime/"data/voice.db")
         archive = runtime/"voicebox-0.7.2.tar.gz"
@@ -225,6 +321,7 @@ exit 0
             self.assertFalse((runtime/".repair-previous").exists())
         self.assertTrue((runtime/"verified").exists())
         self.assertEqual((runtime/"voicebox-0.7.2/backend/main.py").read_text(), "new\n")
+        self.check_repair_after_update("voicebox")
 
     def test_voicebox_backend_cancel_and_repair(self):
         self.voicebox_components()

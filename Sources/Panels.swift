@@ -1458,7 +1458,7 @@ struct SettingsPanel: View {
 private final class LocalModelPanelDraft: ObservableObject {
     @Published var adding = false
     @Published var query = ""
-    @Published var modelToDelete: LocalSpeechModel?
+    @Published var modelToDelete: ModelRemoval?
 }
 
 private struct LocalModelPanel: View {
@@ -1517,21 +1517,25 @@ private struct LocalModelPanel: View {
                 library.inspect(id)
             } else if library.operation == nil { library.refresh() }
         }
-        .alert(reader.text("Delete Local Model Files?"), isPresented: Binding(
+        .alert(reader.text("Move Model Folder to Trash?"), isPresented: Binding(
             get: { draft.modelToDelete != nil }, set: { if !$0 { draft.modelToDelete = nil } }
-        ), presenting: draft.modelToDelete) { model in
+        ), presenting: draft.modelToDelete) { review in
             Button(reader.text("Cancel"), role: .cancel) {}
-            Button(reader.text("Delete Local Files"), role: .destructive) {
-                reader.deleteLocalModel(model, in: library)
+            Button(reader.text("Move to Trash"), role: .destructive) {
+                reader.deleteLocalModel(review, in: library)
             }
-        } message: { model in
-            Text(reader.text("Model: \(model.name) · \(sizeText(model.bytes))"))
-            if reader.sharingLibrary(for: model, in: library) != nil {
-                Text(reader.text("If MLX Audio and Voicebox share these files, deleting them removes the model from both services."))
-            } else {
-                Text(reader.text("You can download \(model.name) again from Add Model."))
-            }
+        } message: { review in
+            Text(verbatim: removalMessage(review))
         }
+    }
+
+    private func removalMessage(_ review: ModelRemoval) -> String {
+        var lines = [reader.text("Model: \(review.model.name) · \(sizeText(review.bytes))"), review.repository,
+                     reader.text("This moves the whole model folder. Disk space is freed when you empty the Trash.")]
+        if reader.sharingLibrary(for: review.model, in: library) != nil {
+            lines.append(reader.text("If MLX Audio and Voicebox share these files, deleting them removes the model from both services."))
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var downloadedModels: some View {
@@ -1550,10 +1554,10 @@ private struct LocalModelPanel: View {
                         Button(reader.text("Use Model")) { onUseModel(model) }
                             .disabled(!reader.canChangeLocalModel || reader.deletingLocalModel(model.id, in: library))
                     }
-                    Button(reader.text("Delete Local Files…"), role: .destructive) {
-                        draft.modelToDelete = model
+                    Button(reader.text("Remove Model…"), role: .destructive) {
+                        library.reviewRemoval(model) { draft.modelToDelete = $0 }
                     }
-                    .disabled(reader.busy || reader.capturing || reader.previewing ||
+                    .disabled(!reader.canChangeLocalModel || reader.preparingReading || reader.exporting ||
                               model.id == reader.activeLocalModel?.id)
                 }
                 .disabled(library.operation != nil)
@@ -1707,7 +1711,7 @@ private struct LocalModelPanel: View {
         case .download(let id, _):
             ModelTransfer(reader: reader, library: library, name: library.name(for: id))
         case .delete(let id):
-            ProgressView(reader.text("Deleting local files for \(library.name(for: id))…"))
+            ProgressView(reader.text("Moving \(library.name(for: id)) to the Trash…"))
         }
     }
 }
