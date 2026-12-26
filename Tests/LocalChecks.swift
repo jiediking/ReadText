@@ -89,6 +89,7 @@ enum LocalChecks {
         "今日は2026年4月15日です。午前9時30分から、Macで新しいアプリを試します。",
         "「おはようございます」と彼女は言いました。今日はいい天気ですね。少し散歩しませんか？"
     ]
+    private static let extraSentenceSample = "駅の前で友達を待ちます。赤い電車が到着しました。"
 
     @MainActor
     private static func checkPairedServices() async throws {
@@ -156,7 +157,8 @@ enum LocalChecks {
             let start = ContinuousClock.now
             try await client.start(voice: voice.id)
             print("\(provider.label) probe \(start.duration(to: .now))")
-            let samples = japanese ? japaneseSamples : Array(repeating: "今天早上，蓝色的邮车经过安静的河岸。", count: 2)
+            var samples = japanese ? japaneseSamples : Array(repeating: "今天早上，蓝色的邮车经过安静的河岸。", count: 2)
+            if sentences { samples.append(extraSentenceSample) }
             for (index, sample) in samples.enumerated() {
                 var audio = PairedAudio()
                 var packets = [JapaneseTimingChecks.Packet]()
@@ -172,7 +174,7 @@ enum LocalChecks {
                     let now = ContinuousClock.now
                     let arrival = sent.duration(to: now) / .seconds(1)
                     try audio.append(pcm)
-                    if timing { packets.append((now, pcm)) }
+                    if timing || sentences { packets.append((now, pcm)) }
                     if sentences {
                         feed.yield(pcm)
                         playback.append(bytes: audio.samples * 2, at: arrival)
@@ -192,10 +194,18 @@ enum LocalChecks {
                 if timing { try await JapaneseTimingChecks.measure(sample, packets: packets, finished: finished) }
                 if let probe, let result = try await trace {
                     playback.append(bytes: audio.samples * 2, at: sent.duration(to: finished) / .seconds(1), sealed: true)
+                    guard let onset = audio.onset else { throw ReadError("Missing Japanese speech onset") }
                     print("first energy onset", energy.reachedSpeech ? String(energy.leadingSilence) : "missing")
                     print("sustained quiet intervals", audio.pauses)
-                    try probe.report(result, playback: playback, duration: audio.seconds, onset: audio.onset,
-                                     detected: detected, quiet: audio.pauses)
+                    let signal = JapaneseSentenceChecks.Signal(onset: onset, energy: energy.reachedSpeech ? energy.leadingSilence : nil,
+                        quiet: audio.pauses, completed: JapaneseSentenceChecks.resumptions(audio.completedPauses, packets: packets))
+                    try probe.report(result, playback: playback, duration: audio.seconds, signal: signal, detected: detected)
+                    // Alternate order to avoid giving one arm all the warm starts.
+                    let earlyFirst = index.isMultiple(of: 2) == (provider == .voicebox)
+                    for early in [earlyFirst, !earlyFirst] {
+                        try await probe.replay(packets, sent: sent, finished: finished, early: early,
+                                               cuts: audio.cuts, signal: signal)
+                    }
                 }
             }
         }
@@ -397,7 +407,8 @@ enum LocalChecks {
         private var sustained = 0
         private(set) var onset: Double?
         private var quietStart: Double?
-        private var completedPauses = [Range<Double>]()
+        private(set) var completedPauses = [Range<Double>]()
+        private(set) var cuts = [JapaneseSentenceChecks.Cut]()
         var pauses: [Range<Double>] {
             guard let quietStart else { return completedPauses }
             return completedPauses + [quietStart..<seconds]
@@ -409,7 +420,7 @@ enum LocalChecks {
         private(set) var packets = 0
         var seconds: Double { Double(samples) / SpeechPlayer.sampleRate }
         var valid: Bool { packets > 1 && seconds > 0.2 && activeWindows >= 5 }
-        // Conservative signal floor for these three multi-sentence fixtures only.
+        // Conservative signal floor for these fixed multi-sentence fixtures only.
         // Two active seconds, covering at least a third of the received audio.
         var validJapaneseSample: Bool {
             valid && activeWindows >= 100 && activeWindows * window * 3 >= samples
@@ -418,6 +429,7 @@ enum LocalChecks {
         mutating func append(_ pcm: Data) throws {
             guard !pcm.isEmpty, pcm.count.isMultiple(of: 2) else { throw LocalSpeechError.invalidAudio }
             packets += 1
+            var pendingCut: Int?
             pcm.withUnsafeBytes { bytes in
                 for offset in stride(from: 0, to: bytes.count, by: 2) {
                     let raw = bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self)
@@ -432,6 +444,7 @@ enum LocalChecks {
                         // threshold. Require variation above 10% of the peak too.
                         let variance = squares / Double(window) - mean * mean
                         if variance > max(0.001 * 0.001, 0.01 * peak * peak) {
+                            pendingCut = nil
                             activeWindows += 1
                             quiet = 0
                             sustained += 1
@@ -448,6 +461,8 @@ enum LocalChecks {
                             quiet += 1
                             if quiet == 18, onset != nil, quietStart == nil {
                                 quietStart = Double(samples - quiet * window) / SpeechPlayer.sampleRate
+                                // The cut is 100 ms into silence, only knowable after 360 ms.
+                                pendingCut = samples - (quiet - 5) * window
                             }
                             longestQuiet = max(longestQuiet, quiet)
                         }
@@ -457,6 +472,9 @@ enum LocalChecks {
                     }
                 }
             }
+            // Recognition receives the entire packet before the request. A
+            // resumption in this packet has already ended the opportunity.
+            if let pendingCut { cuts.append(.init(packet: packets, frame: pendingCut)) }
         }
     }
 
@@ -561,6 +579,7 @@ enum LocalChecks {
                    kana.following(runs("朝です", "かんばろう"), duration: 2).isEmpty,
                    "Matched a damaged sentence head or discarded kana voicing")
         try expect(date.following(runs("今日は日です午", "前9時"), duration: 2).isEmpty &&
+                   date.following(runs("今日は日です", "9時30分"), duration: 2).isEmpty &&
                    date.following(runs("今日は日です", "午前9時と再び", "午前9時"), duration: 3).isEmpty &&
                    date.following(runs("日", "で", "し"), duration: 3).isEmpty,
                    "Inferred a head inside a run or from ambiguous repeated characters")
@@ -598,6 +617,63 @@ enum LocalChecks {
                    "Corrected timings concealed an earlier possible wrong highlight")
         observe(2.4, [.init(range: next.range, start: 0.1)], final: true)
         try expect(evidence.ready.isEmpty, "A later sentence appeared before the PCM onset")
+        evidence = Probe.Evidence(onset: 0.25)
+        observe(1.6, [], final: true)
+        observe(1.7, [next])
+        try expect(evidence.ready.isEmpty, "Finalizing the previous sentence confirmed the next one")
+        observe(1.8, [next], final: true)
+        try expect(evidence.ready.first?.at == 1.8, "Backdated a split final result")
+        let trace = Probe.Trace(updates: [
+            .init(at: 1.6, heads: [], end: 1, final: true),
+            .init(at: 1.7, heads: [next], end: 2, final: false),
+            .init(at: 1.8, heads: [next], end: 2, final: false),
+            .init(at: 2.1, heads: [next], end: 2, final: true)
+        ])
+        try expect(trace.confirmation(of: next, since: 1.8, playback: playback) == 2.1,
+                   "Counted stable provisional timing as a final confirmation")
+        // Reconstruct an early ASR start inside a pause. The second voiced
+        // window arrives in a separate packet, after the text confirmation.
+        var arrival = Probe.Playback()
+        arrival.append(bytes: 72_960, at: 0.8)
+        func suggestion(_ quiet: [Range<Double>], at: Double = 0.9) -> (start: Double, ready: Double)? {
+            Probe.correction(for: next, in: spoken, completed: quiet.map { ($0, $0.upperBound) },
+                             finalized: at, playback: arrival)
+        }
+        try expect(suggestion([0.9..<1.5]) == nil, "Used a future packet for pause recovery")
+        arrival.append(bytes: 73_920, at: 1.2)
+        func checked(_ energy: Double?) -> Double? {
+            Probe.correction(for: next, in: spoken, completed: [(0.9..<1.5, energy)],
+                             finalized: 0.9, playback: arrival)?.ready
+        }
+        try expect(checked(1.52) == nil, "Backdated the independent energy check")
+        arrival.append(bytes: 96_000, at: 1.7)
+        try expect(checked(1.52) == 1.7 && checked(1.65) == 1.7 && checked(1.66) == nil && checked(nil) == nil,
+                   "Ignored a missing or inconsistent resumption")
+        let correction = suggestion([0.9..<1.5])
+        try expect(correction?.start == 1.5 && correction?.ready == 1.2 &&
+                   suggestion([0.9..<1.5], at: 2.2)?.ready == 2.2 && next.start == 1,
+                   "Backdated a correction or overwrote the raw timestamp")
+        try expect(suggestion([0.7..<1.15]) == nil && suggestion([0.9..<1.6]) != nil &&
+                   suggestion([0.9..<1.62]) == nil && suggestion([1.1..<1.55]) == nil &&
+                   suggestion([0.9..<2]) == nil && suggestion([0.9..<1.3, 1.4..<1.9]) == nil &&
+                   suggestion([0.95..<1.2]) == nil && suggestion([]) == nil,
+                   "Accepted an ambiguous, short, unrelated or out-of-bounds pause")
+        var short = spoken
+        short[1] = .init(text: "午", start: 1, end: 1.53)
+        try expect(Probe.correction(for: next, in: short, completed: [(0.9..<1.5, 1.5)],
+                                    finalized: 1.8, playback: arrival) == nil,
+                   "Borrowed the next run's audio to corroborate a sentence head")
+        let quiet = 0.9..<1.5
+        let signal = Probe.Signal(onset: 0.88, energy: 1.16, quiet: [quiet], completed: [(quiet, nil)])
+        try expect(signal.uncertain(first, opening: true, runs: spoken) &&
+                   signal.uncertain(next, opening: false, runs: spoken) &&
+                   Probe.Signal.agrees(0.88, 1.03) && !Probe.Signal.agrees(0.88, nil),
+                   "Ignored inconsistent opening detectors or an unverified resumption")
+        let cut = Probe.Cut(packet: 1, frame: 24_000)
+        try expect(cut.phase(received: 1.5, completed: signal.completed) == "quiet" &&
+                   cut.phase(received: 1.51, completed: signal.completed) == "resumed" &&
+                   cut.phase(received: 1.5, completed: []) == "open",
+                   "Attributed a queued request or trailing silence to a mid-stream pause")
         print("PASS Japanese sentence heads, repeated text, streaming revisions and simulated playback")
     }
 
@@ -647,8 +723,23 @@ enum LocalChecks {
         try opening.append(Data(count: 24_480))
         try opening.append(tone.prefix(960))
         try expect(opening.pauses == [1.26..<1.78], "A single window was counted as resumed speech")
+        try expect(opening.completedPauses.isEmpty && opening.cuts.count == 1 &&
+                   opening.cuts.first?.packet == 4 && opening.cuts.first?.frame == 32_640,
+                   "Open quiet produced a resumption or an incorrect early cut")
         try opening.append(tone.dropFirst(960))
-        try expect(opening.pauses == [1.26..<1.76] && opening.onset == 1, "Lost a pause or replaced the first onset")
+        try expect(opening.completedPauses == [1.26..<1.76] && opening.onset == 1 && opening.cuts.count == 1,
+                   "Lost a pause or replaced the first onset")
+        // Finish the tone's half window, then stop one sample short of 360 ms.
+        try opening.append(Data(count: 480 + 18 * 960 - 2))
+        try expect(opening.cuts.count == 1, "Requested finalization before 360 ms of quiet")
+        try opening.append(Data(count: 2))
+        try expect(opening.cuts.count == 2 && opening.cuts.last?.packet == 8 && opening.completedPauses.count == 1,
+                   "Missed a second pause at the packet boundary or inferred a trailing resumption")
+        var combined = PairedAudio()
+        try combined.append(tone.prefix(1_920))
+        try combined.append(Data(count: 18 * 960) + tone.prefix(1_920))
+        try expect(combined.completedPauses.count == 1 && combined.cuts.isEmpty,
+                   "Requested early finalization after the same packet already resumed speech")
         print("PASS paired audio rejects silence, DC, low-level noise, clicks and short or unstreamed output")
     }
 

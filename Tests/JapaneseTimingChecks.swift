@@ -3,7 +3,7 @@ import Foundation
 import NaturalLanguage
 import Speech
 
-// Only the three fixed paired fixtures reach this diagnostic. Never request assets here.
+// Only fixed paired fixtures reach this diagnostic. Never request assets here.
 enum JapaneseTimingChecks {
     typealias Packet = (at: ContinuousClock.Instant, pcm: Data)
 
@@ -39,7 +39,7 @@ enum JapaneseTimingChecks {
         guard let first = packets.first else { throw LocalSpeechError.invalidAudio }
         let duration = Double(packets.reduce(0) { $0 + $1.pcm.count }) / (2 * SpeechPlayer.sampleRate)
         for paced in [true, false] {
-            try await recognize(paced ? "paced" : "batch") { pcm, feed, start in
+            _ = try await recognize(paced ? "paced" : "batch") { pcm, feed, start in
                 for packet in packets {
                     if paced { try await Task.sleep(until: start + first.at.duration(to: packet.at), clock: .continuous) }
                     try pcm.yield(packet.pcm, to: feed)
@@ -51,9 +51,10 @@ enum JapaneseTimingChecks {
         }
     }
 
-    static func recognize<T>(_ label: String,
+    static func recognize<T>(_ label: String, pauses: AsyncStream<CMTime>? = nil,
                              send: (AnalysisPCM, AsyncStream<AnalyzerInput>.Continuation, ContinuousClock.Instant) async throws -> Void,
-                             receive: (SpeechTranscriber, ContinuousClock.Instant) async throws -> T) async throws -> T {
+                             receive: (SpeechTranscriber, ContinuousClock.Instant) async throws -> T)
+        async throws -> (result: T, requested: [ContinuousClock.Instant]) {
         let transcriber = try await transcriber()
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         guard let native = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: SpeechPlayer.sampleRate,
@@ -67,18 +68,32 @@ enum JapaneseTimingChecks {
         print("ja-JP \(label) setup \(setup.duration(to: .now))")
         let start = ContinuousClock.now
         async let report = receive(transcriber, start)
+        // Never wait for the analyzer on the packet delivery path.
+        async let confirmations = confirm(pauses, with: analyzer)
         do {
             try await send(pcm, feed, start)
             try Task.checkCancellation()
             try pcm.finish(feed)
             feed.finish()
+            let requested = try await confirmations
             try await analyzer.finalizeAndFinishThroughEndOfInput()
-            return try await report
+            return (try await report, requested)
         } catch {
             feed.finish()
             await analyzer.cancelAndFinishNow()
             throw error
         }
+    }
+
+    private static func confirm(_ pauses: AsyncStream<CMTime>?, with analyzer: SpeechAnalyzer) async throws -> [ContinuousClock.Instant] {
+        guard let pauses else { return [] }
+        var requested = [ContinuousClock.Instant]()
+        for await time in pauses {
+            try Task.checkCancellation()
+            requested.append(.now)
+            try await analyzer.finalize(through: time)
+        }
+        return requested
     }
 
     static func runs(_ result: SpeechTranscriber.Result, keepUntimed: Bool = true) -> [SpeechWordRun] {
