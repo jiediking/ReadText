@@ -101,6 +101,19 @@ exit 0
                 (self.root/"running").unlink()
             return child.returncode, (progress + out).splitlines(), err
 
+    def test_offline_start(self):
+        for name in ("mlx", "voicebox"):
+            runtime = self.root/name/"v2"
+            python = runtime/"venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.write_text('#!/bin/zsh -f\n[[ "$2" != -c ]] || exit 1\nprint -r -- "$HF_HUB_OFFLINE"\n')
+            python.chmod(0o700)
+            (runtime/"provisioned").write_text("2")
+            for env, expected in [({}, "1" if name == "mlx" else "0"), ({"HF_HUB_OFFLINE":"1"}, "1")]:
+                code, lines, error = self.run_install(name, action="start", **env)
+                self.assertEqual(code, 0, error)
+                self.assertEqual(lines, [expected], (name, env))
+
     def test_bad_module_keeps_old_interpreter_and_service(self):
         runtime = self.root/"mlx/v2"
         old = self.root/"tools/python-20261211/bin/python3.12"

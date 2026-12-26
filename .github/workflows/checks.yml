@@ -39,6 +39,7 @@ jobs:
         run: |
           python3.12 -IB Tests/runtime_guards.py
           python3.12 -IB Tests/service_checks.py
+          python3.12 -IB Tests/isolation_checks.py
           python3.12 -IB Tests/installation_checks.py
       - name: Check uninstall and purge in a temporary home
         run: /bin/bash Tests/distribution.sh --purge-only

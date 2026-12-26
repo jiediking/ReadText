@@ -28,6 +28,7 @@ enum LocalServiceChecks {
             } catch LocalSpeechError.invalidAudio {
                 try LocalChecks.expect(!valid, "Rejected a complete, marked stream")
             }
+            try LocalChecks.expect(ServiceFixture.methods == ["GET", "POST"], "Replayed a speech stream")
         }
         print("PASS local speech requires a final marker after complete WAV packets")
     }

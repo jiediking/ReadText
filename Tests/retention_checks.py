@@ -1,65 +1,65 @@
 """Silent offline speech checks. Only use a disposable runtime and synthetic inputs."""
 import http.client
 import json
-import os
 from pathlib import Path
 import secrets
-import socket
+import signal
 import ssl
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 
-root = Path(sys.argv[1]).resolve(strict=True)
-resources = Path(sys.argv[2]).resolve(strict=True)
-if not (root/".read-text-test").is_file() or root == Path.home() or (root/"models").is_symlink():
-    sys.exit("Use a marked disposable runtime.")
-home = root/"audit-home"
-home.mkdir(mode=0o700, exist_ok=True)
-env = dict(HOME=str(home), TMPDIR=str(home)+"/", PATH="/usr/bin:/bin:/usr/sbin:/sbin",
-           LANG="en_US.UTF-8", READTEXT_LOCAL_ROOT=str(root), TRANSFORMERS_OFFLINE="1",
-           HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from isolated_runtime import OWNER, check_installed, connect, offline_environment, pairing, service_command, test_root
+
 marker = "Amber maple " + str(secrets.randbelow(900000)+100000)
 inputs = [marker.encode(), marker.encode("utf-16-le")]
 
-def scan():
+def scan(root, home):
     # No queries against the user's logs, browser, system log or other service databases.
+    def fail(error):
+        raise error
     for folder in [home, root/"voicebox/v2/data", root/"mlx/v2/data", root/"hugging-face"]:
+        if folder.resolve() != folder or not folder.is_relative_to(root):
+            raise ValueError("Aliased retention directory")
         if not folder.exists():
             continue
-        for file in folder.rglob("*"):
-            if file.is_symlink() or not file.is_file():
-                continue
-            if not file.resolve().is_relative_to(root):
-                sys.exit("Unexpected path outside test root")
-            if file.suffix.lower() in (".wav",".mp3",".pcm",".flac",".m4a"):
-                raise AssertionError("Unexpected retained audio in "+folder.name)
-            with file.open("rb") as stream:
-                overlap=b""
-                while block := stream.read(262144):
-                    block=overlap+block
-                    if any(token in block for token in inputs):
-                        raise AssertionError("Marker in "+str(file.relative_to(root)))
-                    overlap=block[-64:]
+        for directory, _, files in folder.walk(on_error=fail):
+            for name in files:
+                check_file(root, directory/name)
 
-def run(name, mode):
+
+def check_file(root, file):
+    info = file.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or file.resolve(strict=True) != file:
+        raise ValueError("Unexpected retention file")
+    if file.suffix.lower() in (".wav",".mp3",".pcm",".flac",".m4a"):
+        raise AssertionError("Unexpected retained audio in "+file.parent.name)
+    with file.open("rb") as stream:
+        overlap=b""
+        while block := stream.read(262144):
+            block=overlap+block
+            if any(token in block for token in inputs):
+                raise AssertionError("Marker in "+str(file.relative_to(root)))
+            overlap=block[-64:]
+
+
+def run(root, resources, home, name, mode):
     owned = mode != "manual"
     runtime = root/name/"v2"
-    client = {"READTEXT_CONTROL_OWNER":"isolated-check"} if owned else {}
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1",0))
-        port=sock.getsockname()[1]
-    with (home/(name+"-"+mode+".log")).open("wb") as log:
-        proc=subprocess.Popen(["/bin/zsh","-f",resources/"read-text-local.sh","start",name,str(port)],
-            stdin=subprocess.PIPE,stdout=log,stderr=log,env=env|client)
+    env = offline_environment(root, home, owned)
+    port, prefix = service_command(root)
+    with tempfile.NamedTemporaryFile(dir=home, suffix=".log", delete=False) as log:
+        proc=subprocess.Popen([*prefix,"/bin/zsh","-f",resources/"read-text-local.sh","start",name,str(port)],
+            stdin=subprocess.PIPE,stdout=log,stderr=log,env=env)
         def request(path, body=None, cancel=False):
-            folder=runtime/"identity"
-            pair=json.loads((folder/"pair.json").read_text())
+            pair=pairing(runtime)
             key="manage" if path in ["/models/status","/readtext/stream"] else "speech"
             headers={"Authorization":"Bearer "+pair[key],"Content-Type":"application/json",
-                     "Accept":"audio/wav","X-Read-Text-Stream":"1","X-Read-Text-Client":"isolated-check"}
-            c=http.client.HTTPSConnection("127.0.0.1",port,timeout=150,
-                context=ssl.create_default_context(cafile=str(folder/"server.pem")))
+                     "Accept":"audio/wav","X-Read-Text-Stream":"1","X-Read-Text-Client":OWNER}
+            c=connect(pair, port, 150 if body else 5)
             try:
                 c.request("POST" if body else "GET",path,headers=headers,body=json.dumps(body) if body else None)
                 r=c.getresponse()
@@ -72,12 +72,16 @@ def run(name, mode):
                 if proc.poll() is not None:
                     raise RuntimeError("Test service exited before readiness")
                 try:
-                    if name=="mlx":
-                        if request("/")[0]==200: break
-                    else:
-                        code,data=request("/readtext/stream")
-                        if code==200 and json.loads(data)["state"]=="ready": break
-                except (OSError,http.client.HTTPException):
+                    path = "/" if name=="mlx" else "/health" if mode in ("manual","restart") else "/readtext/stream"
+                    code,data=request(path)
+                    if code in (401,403):
+                        raise RuntimeError("Test service rejected the pairing")
+                    if code==200 and (path!="/readtext/stream" or json.loads(data)["state"]=="ready"):
+                        break
+                except ssl.SSLError:
+                    raise
+                except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError, TimeoutError,
+                        http.client.RemoteDisconnected):
                     pass
                 time.sleep(.4)
             else: raise TimeoutError("Test service readiness")
@@ -91,22 +95,41 @@ def run(name, mode):
                 if name=="voicebox":
                     assert request("/v1/audio/speech",dict(payload,voice="fixture:absent"))[0] in (400,404,422)
                 if mode=="interrupt":
-                    assert request("/v1/audio/speech",payload,True)[0]==200
+                    code, prefix_data = request("/v1/audio/speech",payload,True)
+                    assert code == 200 and prefix_data.startswith(b"RIFF"), "No audio before interruption"
                     proc.kill()
-            if proc.poll() is None and mode!="interrupt":
+            if mode!="interrupt":
+                if proc.poll() is not None:
+                    raise RuntimeError("Test service exited unexpectedly")
                 if owned:
                     proc.stdin.write(b"q")
                     proc.stdin.flush()
                 else:
                     proc.terminate()
-            proc.wait(timeout=30)
+            code = proc.wait(timeout=30)
+            expected = (-signal.SIGKILL,) if mode == "interrupt" else (0,) if owned else (0, -signal.SIGTERM)
+            if code not in expected:
+                raise RuntimeError(f"Test service failed to shut down ({code})")
         finally:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-    scan()
+            proc.stdin.close()
+    scan(root, home)
     print("PASS",name,mode,"isolated retained files and output",flush=True)
 
+def main(raw, scripts, *cases):
+    modes = {"normal", "auto", "managed", "manual", "interrupt", "restart"}
+    pairs = [value.split(":") for value in cases]
+    if not pairs or any(len(p) != 2 or p[0] not in ("mlx", "voicebox") or p[1] not in modes for p in pairs):
+        raise ValueError("Specify provider:mode for each check")
+    root = test_root(raw)
+    resources = Path(scripts).resolve(strict=True)
+    check_installed(root, {name for name, mode in pairs}, resources)
+    with tempfile.TemporaryDirectory(dir=root) as home:
+        for name, mode in pairs:
+            run(root, resources, Path(home), name, mode)
+
+
 if __name__=="__main__":
-    for value in sys.argv[3:]:
-        run(*value.split(":"))
+    main(*sys.argv[1:])

@@ -1,59 +1,66 @@
 """Run only against disposable paired services created for this check."""
-import http.client
 import json
 from pathlib import Path
 import ssl
+import subprocess
 import sys
 import time
 
-def check(root, name, port, other):
-    root = root.resolve()
-    if (not root.is_relative_to(Path(".build").resolve()) or not (root/".read-text-test").is_file()
-            or (root/"models").is_symlink() or port in (8000, 17494)):
-        raise ValueError("Use a marked disposable runtime and temporary service ports.")
-    def identity(provider):
-        directory = root / provider / "v2/identity"
-        if directory.resolve() != directory or (directory/"pair.json").is_symlink() or (directory/"server.pem").is_symlink():
-            raise ValueError("Unexpected test identity link")
-        return directory
-    pair = json.loads((identity(name)/"pair.json").read_text())
-    def connect(provider):
-        context = ssl.create_default_context(cafile=str(identity(provider)/"server.pem"))
-        conn = http.client.HTTPSConnection("127.0.0.1",port,timeout=180,context=context)
-        conn.connect()
-        return conn
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from isolated_runtime import OWNER, check_ports, connect, pairing, test_root
+
+
+def check_listener(runtime, port):
+    # A custom port and even a copy of the real pairing files are insufficient.
+    # The launcher runs each service from its own V2 directory.
+    def pid(*args):
+        return subprocess.check_output(["/usr/sbin/lsof", "-nP", "-a", "-t", *args], timeout=5).strip()
     try:
-        connect(other)
+        listener = pid(f"-iTCP@127.0.0.1:{port}", "-sTCP:LISTEN")
+        if listener.isdigit() and pid("-p", listener.decode(), "-d", "cwd", str(runtime)) == listener:
+            return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise ValueError("Cannot confirm the listener belongs to the disposable runtime")
+
+
+def check(root, name, port, pair, other):
+    try:
+        connect(other, port, 10).close()
     except ssl.SSLCertVerificationError:
         pass
     else:
         raise AssertionError("Mismatched service accepted")
     def request(path, method="GET", scope="speech", payload=None, status=200):
-        c = connect(name)
+        c = connect(pair, port, 180)
         headers = {"Content-Type":"application/json","Accept":"audio/wav","X-Read-Text-Stream":"1"}
         if scope:
             headers["Authorization"] = "Bearer " + pair[scope]
-        c.request(method,path,body=json.dumps(payload).encode() if payload else None,headers=headers)
-        r = c.getresponse()
-        assert r.status == status, (path,r.status)
-        result = r.read()
-        c.close()
-        return result
+            headers["X-Read-Text-Client"] = OWNER
+        try:
+            c.request(method,path,body=json.dumps(payload).encode() if payload else None,headers=headers)
+            r = c.getresponse()
+            if r.status not in (status if isinstance(status, tuple) else (status,)):
+                raise AssertionError((path,r.status))
+            return r.read()
+        finally:
+            c.close()
     mlx = name=="mlx"
     health = "/" if mlx else "/health"
     request(health,scope=None,status=403)
     request(health)
-    change = "/v1/models?model_name=readtext-absent" if mlx else "/models/readtext-absent"
-    request(change,method="DELETE",status=403)
     if mlx:
-        c=connect(name)
-        c.request("DELETE",change,headers={"Authorization":"Bearer "+pair["manage"]})
-        assert c.getresponse().status in (404,204)
-        c.close()
+        change = "/v1/models?model_name=readtext-absent"
     else:
+        cache = json.loads(request("/models/cache-dir",scope="manage"))["path"]
+        if Path(cache).resolve() != root/"models":
+            raise ValueError("Unexpected service cache")
+        change = "/readtext/loaded-models/readtext-absent?repository=test%2Fabsent"
         request("/models/status",scope="manage")
         request("/models/download/cancel","POST","speech",{"model_name":"readtext-absent"},403)
-        assert Path(json.loads(request("/models/cache-dir",scope="manage"))["path"]).resolve()==root/"models"
+        request("/models/readtext-absent", "DELETE", "speech", status=403)
+    request(change, "DELETE", "speech", status=403)
+    request(change, "DELETE", "manage", status=(404,204) if mlx else 404)
     model="mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16" if mlx else "qwen-custom-voice-0.6B"
     payload=dict(model=model,voice="serena" if mlx else "qwen_custom_voice:Serena",
                  input="今天早上，蓝色的邮车经过安静的河岸。",response_format="wav",stream=mlx)
@@ -75,7 +82,18 @@ def check(root, name, port, other):
         assert data.startswith(b"RIFF") and data.count(b"RIFF")>1 and data.endswith(b"RT-SPEECH-OK")
     print(name,"PASS private loopback, separate permissions, TLS mismatch, two streams",flush=True)
 
+def main(raw, mlx_port, voicebox_port):
+    check_ports(mlx_port, voicebox_port)
+    root = test_root(raw)
+    check_listener(root/"mlx/v2", mlx_port)
+    check_listener(root/"voicebox/v2", voicebox_port)
+    mlx = pairing(root/"mlx/v2")
+    voicebox = pairing(root/"voicebox/v2")
+    if mlx["pin"] == voicebox["pin"]:
+        raise ValueError("Test services must have separate identities")
+    check(root, "voicebox", voicebox_port, voicebox, mlx)
+    check(root, "mlx", mlx_port, mlx, voicebox)
+
+
 if __name__=="__main__":
-    directory=Path(sys.argv[1]).resolve()
-    check(directory,"mlx",int(sys.argv[2]),"voicebox")
-    check(directory,"voicebox",int(sys.argv[3]),"mlx")
+    main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))

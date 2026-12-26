@@ -32,6 +32,7 @@ python3.12 -IB Tests/provenance_checks.py
 python3.12 -IB Tests/release_checks.py
 python3.12 -IB Tests/runtime_guards.py
 python3.12 -IB Tests/service_checks.py
+python3.12 -IB Tests/isolation_checks.py
 python3.12 -IB Tests/installation_checks.py
 /bin/bash Tests/distribution.sh --purge-only
 READTEXT_SILENT_QA=1 /bin/zsh -f Scripts/check.sh --local-only
@@ -46,6 +47,16 @@ The candidate test requires a local image and skips the current-build shortcut a
 The last command compiles Swift checks. The `--local-only` suite uses offline audio rendering and fixtures to test localization, selection, segmentation, highlight timing and response handling. It also simulates permission loss, retries and service or configuration changes, and checks that local setup never asks for an OpenAI key. Each run uses a fresh path under `READTEXT_LOCAL_ROOT` or the system temporary directory for service pairing files.
 
 Live speech, device recovery and FFmpeg export checks run separately. Optional audio timing tests need separately supplied recordings. Keep recordings, pairing files, keys, model weights and machine-specific logs out of changes.
+
+### Optional local service checks
+
+CI tests the clients with synthetic credentials and simulated responses. For manual checks, use a fresh, disposable V2 installation under this checkout's `.build/` with a regular `.read-text-test` marker file at its root. Prepare the portable interpreter and required model files separately. Never copy production identities, link files from an existing installation or share the directory with a running app.
+
+* `Tests/portable_smoke.py ROOT RESOURCES` checks both prepared services. `RESOURCES` is the matching LocalSpeech resource directory.
+* `Tests/retention_checks.py ROOT RESOURCES mlx:normal voicebox:normal` uses synthetic speech and scans the temporary home and service data. Use `manual` for an independent service, `interrupt` for forced termination and `restart` for startup and shutdown only. Run interruption tests only on a disposable copy.
+* `Tests/managed_integration.py ROOT MLX_PORT VOICEBOX_PORT` expects two already running test services with distinct temporary loopback ports, separate test identities and cached Qwen weights. Start them with the matching launcher so each runs in its own V2 directory. The client checks both listeners with macOS `lsof` before making requests and verifies the pinned certificate on each connection. For app-owned services set `READTEXT_CONTROL_OWNER=isolated-check` at service launch and keep the control pipes open. This client neither launches nor stops those services.
+
+Run these scripts with `python3.12 -IB`. The first two launch offline children under macOS `sandbox-exec` with writes confined to the test tree and outbound IP connections limited to the selected loopback port. Apply the same isolation when starting a separate pair. Leave live services and their ports alone.
 
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 

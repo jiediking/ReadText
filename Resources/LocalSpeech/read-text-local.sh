@@ -428,6 +428,6 @@ if [[ "$service" == mlx ]]; then
         export PHONEMIZER_ESPEAK_DATA_PATH="$("$python" -I -c 'import espeakng_loader; print(espeakng_loader.get_data_path())')"
     fi
 else
-    export HF_HUB_OFFLINE=0 READTEXT_VOICEBOX_CANCELLABLE_DOWNLOADS=1
+    export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-0}" READTEXT_VOICEBOX_CANCELLABLE_DOWNLOADS=1
 fi
 exec "$python" -I "$resources/managed.py" "$service" "$port"

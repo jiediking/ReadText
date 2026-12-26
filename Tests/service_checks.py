@@ -1,5 +1,6 @@
 """Checks for the managed service entry point. Uses no real model files."""
 import asyncio
+from contextlib import chdir
 import csv
 import hashlib
 import os
@@ -11,7 +12,9 @@ import runpy
 import shutil
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "Resources/LocalSpeech"
@@ -480,6 +483,55 @@ fi
             self.assertEqual(asyncio.run(call("POST","/readtext/shared-qwen",pair["manage"])),409)
 
 
+    def test_voicebox_unload(self):
+        # Capture the registered handler without importing a speech engine or binding a socket.
+        main = runpy.run_path(str(LOCAL/"managed.py"))["main"]
+        routes = {}
+        def register(path):
+            return lambda handler: routes.setdefault(path, handler)
+        class Rejected(Exception):
+            def __init__(self, status_code):
+                self.status = status_code
+        class Server:
+            def __init__(self, config): pass
+            def run(self): pass
+
+        qwen = SimpleNamespace(hf_repo_id="test/model")
+        kokoro = SimpleNamespace(hf_repo_id="test/kokoro")
+        stream = SimpleNamespace(MODEL_NAME="qwen", state=Mock(return_value="warming"),
+                                 prepare=Mock(), discard=AsyncMock())
+        backend = SimpleNamespace(base=SimpleNamespace(), unload_model_by_config=Mock(),
+                                  get_model_config={"qwen":qwen, "kokoro":kokoro}.get)
+        modules = {"backend.backends": backend, "backend.services": SimpleNamespace(readtext_stream=stream),
+                   "backend.main": SimpleNamespace(app=SimpleNamespace(delete=register, post=register),
+                                                   config=Mock(), database=Mock()),
+                   "backend.utils": SimpleNamespace(download_state=Mock()),
+                   "fastapi": SimpleNamespace(HTTPException=Rejected),
+                   "uvicorn": SimpleNamespace(Server=Server, Config=Mock())}
+        with (tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.dict(sys.modules, modules),
+              patch.dict(main.__globals__, configure_voicebox=Mock(), identity=Mock()),
+              patch.dict(os.environ, {"HOME":tmp,"TMPDIR":tmp}, clear=True),
+              patch.object(sys, "argv", ["managed.py","voicebox","28583"]),
+              patch.object(runpy, "run_path", return_value={"check":Mock()})):
+            main()
+            unload = routes["/readtext/loaded-models/{model_name}"]
+            for name, repo, code in [("absent","test/model",404), ("qwen","other/model",404),
+                                     ("qwen","test/model",409)]:
+                with self.assertRaises(Rejected) as error:
+                    asyncio.run(unload(name, repo))
+                self.assertEqual(error.exception.status, code)
+            backend.unload_model_by_config.assert_not_called()
+            stream.discard.assert_not_awaited()
+            asyncio.run(unload("kokoro", "test/kokoro"))
+            backend.unload_model_by_config.assert_called_once_with(kokoro)
+            backend.unload_model_by_config.reset_mock()
+            stream.discard.assert_not_awaited()
+            stream.state.return_value = "ready"
+            self.assertEqual(asyncio.run(unload("qwen", "test/model")), {"repository":"test/model"})
+            stream.discard.assert_awaited_once()
+            backend.unload_model_by_config.assert_called_once_with(qwen)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_lifetime(self):
         module = runpy.run_path(str(LOCAL/"managed.py"))
         owner = b"fixture"
@@ -594,7 +646,12 @@ fi
             def schedule(delay, action):
                 self.assertEqual(delay, 60)
                 return loop.call_soon(action)
-            life = module["Lifetime"](b"app", lambda: False, stopped.set, schedule)
+            received = asyncio.Event()
+            class Listener(module["Lifetime"]):
+                def command(self, mode):
+                    super().command(mode)
+                    received.set()
+            life = Listener(b"app", lambda: False, stopped.set, schedule)
 
             async def synth(scope, receive, send):
                 self.assertEqual(scope["headers"], [])
@@ -628,10 +685,7 @@ fi
                 else:
                     os.write(writer, b"ihq")
                 mode = b"i" if abrupt else b"q"
-                for _ in range(10):
-                    if life.mode == mode:
-                        break
-                    await asyncio.sleep(0)
+                await asyncio.wait_for(received.wait(), 3)
                 self.assertEqual(life.mode, mode)
                 self.assertFalse(stopped.is_set())
                 release.set()
@@ -651,6 +705,39 @@ fi
         asyncio.run(check(True))
         asyncio.run(check(False, abrupt=True))
         asyncio.run(check(True, abrupt=True))
+
+    def test_resume_integrity(self):
+        # Exercise the real prefix selection and verification with a memory-only transport.
+        enable = runpy.run_path(str(LOCAL/"hub_transfer.py"))["enable_resume"]
+        payload = b"synthetic weight"
+        digest = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp).resolve()
+            blobs = cache/"models--test--fixture/blobs"
+            blobs.mkdir(parents=True)
+            old = blobs/(digest+".aaaaaaaa.incomplete")
+            new = blobs/(digest+".bbbbbbbb.incomplete")
+            offsets = []
+            def write(url, out, resume_size=0, **kwargs):
+                offsets.append(resume_size)
+                out.write(response[resume_size:])
+            hub = SimpleNamespace(http_get=write)
+            package = SimpleNamespace(__version__="2.6.0", file_download=hub)
+            with patch.dict(sys.modules, {"huggingface_hub":package}):
+                enable(cache)
+            for prefix, response, expected in [(payload[:3], payload, [3]), (b"bad", payload, [3,0]),
+                                                (b"bad", b"x"*len(payload), [3,0])]:
+                offsets.clear()
+                old.write_bytes(prefix)
+                with new.open("wb") as out:
+                    if response == payload:
+                        hub.http_get("fixture", out, expected_size=len(payload))
+                        self.assertEqual(new.read_bytes(), payload)
+                    else:
+                        with self.assertRaisesRegex(OSError, "verification"):
+                            hub.http_get("fixture", out, expected_size=len(payload))
+                self.assertEqual(offsets, expected)
+                self.assertEqual(old.read_bytes(), prefix)
 
     def test_retried_weight_downloads(self):
         import fcntl
