@@ -26,6 +26,14 @@ enum LocalChecks {
             } catch { print("FAIL \(error.localizedDescription)"); exit(1) }
             return
         }
+        let env = ProcessInfo.processInfo.environment
+        if env["READTEXT_PAIRED_CHECK"] == "1" || (env["READTEXT_PAIRED_SPEECH"] ?? "0") != "0" ||
+            CommandLine.arguments.contains("--paired-client") {
+            SpeechPlayer.useOfflineRendering = true
+            do { try await checkPairedServices() }
+            catch { print("FAIL \(error.localizedDescription)"); exit(1) }
+            return
+        }
         if CommandLine.arguments == [CommandLine.arguments[0], "--openai-playback"] {
             do { try await RealtimeChecks.playback() }
             catch { print("FAIL \(error.localizedDescription)"); exit(1) }
@@ -43,45 +51,6 @@ enum LocalChecks {
         }
         if ProcessInfo.processInfo.environment["READTEXT_SLOW_OPENING_CHECK"] == "1" {
             try await LocalSpeechTimingChecks.checkSlowOpening(repetitions: 3)
-            return
-        }
-        if ProcessInfo.processInfo.environment["READTEXT_PAIRED_CHECK"] == "1" {
-            guard let root = LocalRuntime.isolatedRoot, root.resolvingSymlinksInPath().path.hasPrefix(URL(filePath: ".build").standardizedFileURL.path + "/") else {
-                print("Paired checks require a disposable root under .build")
-                exit(1)
-            }
-            for provider in LocalSpeechProvider.allCases {
-                let other: LocalSpeechProvider = provider == .mlxAudio ? .voicebox : .mlxAudio
-                let status = await LocalSpeech.probe(provider, port: provider.defaultPort)
-                let mismatch = await LocalSpeech.probe(provider, port: other.defaultPort)
-                try expect(status == .connected && mismatch == .unexpectedResponse, "Wrong service identity handling for \(provider.label) \(status) / \(mismatch)")
-                let library = LocalModelLibrary(helper: URL(filePath: "Resources/mlx-model-cache.py"), provider: provider)
-                library.refresh()
-                for _ in 0..<300 where library.operation != nil { try await Task.sleep(for: .milliseconds(50)) }
-                try expect(library.operation == nil && library.failure == nil, "Failed to load \(provider.label) catalog")
-                print("PASS \(provider.label) TLS, wrong port rejected, catalog count \(library.installed.count)")
-                if ProcessInfo.processInfo.environment["READTEXT_PAIRED_SPEECH"] == "1" {
-                    let id = provider == .mlxAudio ? LocalSpeechModel.qwenID : LocalSpeechModel.voiceboxQwen.id
-                    guard let model = library.model(id),
-                          let voice = model.voices.first(where: { $0.id.lowercased().hasSuffix("serena") }) else {
-                        throw ReadError("Missing isolated voice")
-                    }
-                    let client = LocalSpeech(provider: provider, port: provider.defaultPort, model: model)
-                    defer { client.close() }
-                    let start = ContinuousClock.now
-                    try await client.start(voice: voice.id)
-                    let probe = start.duration(to: .now)
-                    for _ in 0..<2 {
-                        var packets = 0
-                        let sent = ContinuousClock.now
-                        try await client.speak("今天早上，蓝色的邮车经过安静的河岸。") { _ in
-                            if packets == 0 { print("probe \(probe), first packet \(sent.duration(to: .now))") }
-                            packets += 1
-                        }
-                        try expect(packets > 1, "The real service did not stream")
-                    }
-                }
-            }
             return
         }
         if let sample = ProcessInfo.processInfo.environment["READTEXT_ALIGNMENT_CHECK"] {
@@ -116,6 +85,72 @@ enum LocalChecks {
     }
 
     @MainActor
+    private static func checkPairedServices() async throws {
+        // The Python launcher checks the whole tree and selected listeners before sandboxing this process.
+        let env = ProcessInfo.processInfo.environment
+        let speech = env["READTEXT_PAIRED_SPEECH"] ?? "0"
+        let providers = LocalSpeechProvider.allCases.filter { speech == "0" || speech == "1" || speech == $0.launcherArgument }
+        let ports = providers.map(\.defaultPort)
+        guard !providers.isEmpty, env["READTEXT_PAIRED_CHECK"] == "1", env["READTEXT_SILENT_QA"] == "1",
+              CommandLine.arguments.dropFirst().elementsEqual(["--paired-client"] + ports.map(String.init)),
+              let root = LocalRuntime.isolatedRoot, root.path == root.resolvingSymlinksInPath().path,
+              root.path.hasPrefix(URL(filePath: ".build").standardizedFileURL.path + "/"),
+              let home = env["HOME"], LocalRuntime.childEnvironment["HOME"] == home,
+              URL(filePath: home).deletingLastPathComponent().path == root.path,
+              let marker = try? FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(".read-text-test").path),
+              marker[.type] as? FileAttributeType == .typeRegular, marker[.referenceCount] as? Int == 1 else {
+            throw ReadError("Run paired checks with Scripts/check.sh and a marked disposable runtime")
+        }
+        for provider in providers {
+            let status = await LocalSpeech.probe(provider, port: provider.defaultPort)
+            try expect(status == .connected, "Cannot verify \(provider.label)")
+            if let other = providers.first(where: { $0 != provider }) {
+                let mismatch = await LocalSpeech.probe(provider, port: other.defaultPort)
+                try expect(mismatch == .unexpectedResponse, "Wrong service identity for \(provider.label)")
+            }
+        }
+        if providers.contains(.voicebox) {
+            let cache = try await VoiceboxModelService(port: LocalSpeechProvider.voicebox.defaultPort).cacheDirectory()
+            try expect(cache.path == root.appendingPathComponent("models").path, "Unexpected Voicebox model folder")
+        }
+
+        var readings = [(LocalSpeechProvider, LocalSpeechModel, LocalSpeechVoice)]()
+        for provider in providers {
+            let library = LocalModelLibrary(helper: URL(filePath: "Resources/mlx-model-cache.py"), provider: provider)
+            let id = provider == .mlxAudio ? LocalSpeechModel.qwenID : LocalSpeechModel.voiceboxQwen.id
+            library.applyConnection(.connected)
+            try await library.ensureCatalog(for: id)
+            try expect(library.operation == nil && library.failure == nil, "Failed to load \(provider.label) catalog")
+            print("PASS \(provider.label) TLS, catalog count \(library.installed.count)")
+            guard speech != "0" else { continue }
+            let preset = provider == .mlxAudio ? "serena" : "qwen_custom_voice:serena"
+            guard let model = library.model(id), library.repository(for: id) == LocalSpeechModel.qwenID,
+                  let voice = model.voices.first(where: { $0.id.lowercased() == preset }) else {
+                throw ReadError("Missing isolated Qwen model or Serena voice")
+            }
+            try await library.waitForVoicebox(modelID: id)
+            readings.append((provider, model, voice))
+        }
+        for (provider, model, voice) in readings {
+            let client = LocalSpeech(provider: provider, port: provider.defaultPort, model: model)
+            defer { client.close() }
+            let start = ContinuousClock.now
+            try await client.start(voice: voice.id)
+            print("\(provider.label) probe \(start.duration(to: .now))")
+            for attempt in 1...2 {
+                var audio = PairedAudio()
+                let sent = ContinuousClock.now
+                try await client.speak("今天早上，蓝色的邮车经过安静的河岸。") { pcm in
+                    if audio.packets == 0 { print("first packet \(sent.duration(to: .now))") }
+                    try audio.append(pcm)
+                }
+                try expect(audio.valid, "Expected streamed, non-silent paired speech")
+                print("PASS \(provider.label) \(attempt), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: .now))")
+            }
+        }
+    }
+
+    @MainActor
     private static func checkReadingBasics() async throws {
         try checkAppLanguage()
         try await checkAppUpdates()
@@ -141,6 +176,7 @@ enum LocalChecks {
         try checkMLXModelQueries()
         try checkVoiceLanguages()
         try checkLocalWave()
+        try checkPairedAudio()
         try await checkLimits()
     }
 
@@ -296,6 +332,62 @@ enum LocalChecks {
         appendInteger(UInt32(pcm.count))
         data.append(pcm)
         return data
+    }
+
+    // LocalWave supplies 24 kHz mono Int16. Measure variation in 20 ms windows
+    // across packet boundaries so a DC offset or a single pop can't pass.
+    private struct PairedAudio {
+        private let window = Int(SpeechPlayer.sampleRate / 50)
+        private var sum = 0.0
+        private var squares = 0.0
+        private var activeWindows = 0
+        private(set) var samples = 0
+        private(set) var packets = 0
+        var seconds: Double { Double(samples) / SpeechPlayer.sampleRate }
+        var valid: Bool { packets > 1 && seconds > 0.2 && activeWindows >= 5 }
+
+        mutating func append(_ pcm: Data) throws {
+            guard !pcm.isEmpty, pcm.count.isMultiple(of: 2) else { throw LocalSpeechError.invalidAudio }
+            packets += 1
+            pcm.withUnsafeBytes { bytes in
+                for offset in stride(from: 0, to: bytes.count, by: 2) {
+                    let raw = bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self)
+                    let sample = Double(Int16(littleEndian: raw)) / 32768
+                    sum += sample
+                    squares += sample * sample
+                    samples += 1
+                    if samples.isMultiple(of: window) {
+                        let mean = sum / Double(window)
+                        // Same normalized standard deviation threshold as voicebox_qwen.py.
+                        if squares / Double(window) - mean * mean > 0.001 * 0.001 { activeWindows += 1 }
+                        sum = 0
+                        squares = 0
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkPairedAudio() throws {
+        func valid(_ chunks: [Data]) throws -> Bool {
+            var audio = PairedAudio()
+            for chunk in chunks { try audio.append(chunk) }
+            return audio.valid
+        }
+        let silence = Data(repeating: 0, count: 6_000)
+        let dc = Data(repeating: 0x40, count: 6_000)
+        let quiet = Data((0..<3_000).flatMap { _ in [UInt8(1), 0, 255, 255] })
+        let tone = Data((0..<6_000).flatMap { i in i % 120 < 60 ? [UInt8(0), 16] : [0, 240] })
+        var click = silence
+        click[1] = 0x80
+        for chunks in [[silence, silence], [dc, dc], [quiet, quiet], [silence, click], [tone],
+                       [tone.prefix(4_800), tone.suffix(4_800)]] {
+            try expect(try !valid(chunks), "Accepted silent, short or single-packet speech")
+        }
+        // Even when every packet is smaller than one analysis window.
+        let pieces = stride(from: 0, to: tone.count, by: 300).map { tone[$0..<$0 + 300] }
+        try expect(try valid([silence] + pieces), "Rejected speech across packet boundaries")
+        print("PASS paired audio rejects silence, DC, low-level noise, clicks and short or unstreamed output")
     }
 
     static func checkLocalWave() throws {

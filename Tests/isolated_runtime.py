@@ -106,11 +106,16 @@ def service_command(root):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    check_ports(port)
+    return port, sandbox_command(root, port)
+
+
+def sandbox_command(root, *ports):
+    check_ports(*ports)
+    allowed = " ".join(f'(remote ip "localhost:{port}")' for port in ports)
     profile = f'''(version 1)
         (allow default)
         (deny file-write*)
         (allow file-write* (subpath (param "ROOT")) (literal "/dev/null") (subpath "/dev/fd"))
         (deny network-outbound (remote ip))
-        (allow network-outbound (remote ip "localhost:{port}"))'''
-    return port, ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-p", profile]
+        (allow network-outbound {allowed})'''
+    return ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-p", profile]

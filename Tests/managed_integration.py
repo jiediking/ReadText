@@ -1,13 +1,16 @@
 """Run only against disposable paired services created for this check."""
 import json
+import os
 from pathlib import Path
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from isolated_runtime import OWNER, check_ports, connect, pairing, test_root
+from isolated_runtime import (BUILD, OWNER, check_installed, check_ports, connect, offline_environment,
+                              pairing, sandbox_command, test_root)
 
 
 def check_listener(runtime, port):
@@ -82,18 +85,40 @@ def check(root, name, port, pair, other):
         assert data.startswith(b"RIFF") and data.count(b"RIFF")>1 and data.endswith(b"RT-SPEECH-OK")
     print(name,"PASS private loopback, separate permissions, TLS mismatch, two streams",flush=True)
 
-def main(raw, mlx_port, voicebox_port):
+def main(raw, mlx_port, voicebox_port, *, swift_speech=None):
     check_ports(mlx_port, voicebox_port)
+    ports = {"mlx": mlx_port, "voicebox": voicebox_port}
+    if swift_speech in ports:
+        # The other service need not be running or have a model loaded.
+        ports = {swift_speech: ports[swift_speech]}
+    elif swift_speech not in (None, "0", "1"):
+        raise ValueError("READTEXT_PAIRED_SPEECH must be 0, 1, mlx or voicebox")
     root = test_root(raw)
-    check_listener(root/"mlx/v2", mlx_port)
-    check_listener(root/"voicebox/v2", voicebox_port)
-    mlx = pairing(root/"mlx/v2")
-    voicebox = pairing(root/"voicebox/v2")
-    if mlx["pin"] == voicebox["pin"]:
+    for name, port in ports.items():
+        check_listener(root/name/"v2", port)
+    pairs = {name: pairing(root/name/"v2") for name in ports}
+    if len({pair["pin"] for pair in pairs.values()}) != len(ports):
         raise ValueError("Test services must have separate identities")
-    check(root, "voicebox", voicebox_port, voicebox, mlx)
-    check(root, "mlx", mlx_port, mlx, voicebox)
+    if swift_speech is not None:
+        check_installed(root, tuple(ports), BUILD.parent/"Resources/LocalSpeech")
+        with tempfile.TemporaryDirectory(dir=root) as home:
+            env = offline_environment(root, home, owned=False)
+            # FileManager can otherwise pass the real user home to the MLX catalog helper.
+            env.update(CFFIXED_USER_HOME=home, READTEXT_PAIRED_CHECK="1", READTEXT_SILENT_QA="1",
+                       READTEXT_PAIRED_SPEECH=swift_speech)
+            prefix = sandbox_command(root, *ports.values())
+            subprocess.run([*prefix, BUILD/"readtext-check", "--paired-client", *map(str, ports.values())],
+                           cwd=BUILD.parent, env=env, check=True)
+        return
+    check(root, "voicebox", voicebox_port, pairs["voicebox"], pairs["mlx"])
+    check(root, "mlx", mlx_port, pairs["mlx"], pairs["voicebox"])
 
 
 if __name__=="__main__":
-    main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
+    if sys.argv[1:] == ["--swift"]:
+        if os.environ.get("READTEXT_PAIRED_CHECK") != "1" or not os.environ.get("READTEXT_LOCAL_ROOT"):
+            sys.exit("Swift paired checks require READTEXT_PAIRED_CHECK=1 and READTEXT_LOCAL_ROOT")
+        main(os.environ["READTEXT_LOCAL_ROOT"], 28582, 28583,
+             swift_speech=os.environ.get("READTEXT_PAIRED_SPEECH", "0"))
+    else:
+        main(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))

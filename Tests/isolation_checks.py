@@ -100,12 +100,59 @@ class Isolation(unittest.TestCase):
 
     def test_check_both_listeners_before_requests(self):
         # First listener matches. The second belongs to another runtime.
-        with (patch("subprocess.check_output", side_effect=[b"10\n", b"10\n", b"11\n",
-                                                           subprocess.CalledProcessError(1, "lsof")]),
-              patch.object(integration, "check") as client):
-            with self.assertRaises(ValueError):
-                integration.main(self.root, 28582, 28583)
+        for speech in (None, "1"):
+            with (patch("subprocess.check_output", side_effect=[b"10\n", b"10\n", b"11\n",
+                                                               subprocess.CalledProcessError(1, "lsof")]),
+                  patch.object(integration, "check") as client, patch("subprocess.run") as launch):
+                with self.assertRaisesRegex(ValueError, "listener"):
+                    integration.main(self.root, 28582, 28583, swift_speech=speech)
+                client.assert_not_called()
+                launch.assert_not_called()
+
+    def test_swift_client(self):
+        with (patch.object(integration, "check_listener"), patch.object(integration, "check") as client,
+              patch.object(integration, "pairing") as pair, patch("subprocess.run") as launch,
+              patch.dict(os.environ, READTEXT_LIVE_CHECK="1", HF_TOKEN="fixture")):
+            ports = (28582, 28583)
+            pair.return_value = {"pin": b"same"}
+            with self.assertRaisesRegex(ValueError, "separate identities"):
+                integration.main(self.root, *ports, swift_speech="1")
+            pair.side_effect = [{"pin": b"mlx"}, {"pin": b"voicebox"}] * 2
+            with self.assertRaisesRegex(ValueError, "prepared"):
+                integration.main(self.root, *ports, swift_speech="1")
+            launch.assert_not_called()
+            with patch.object(integration, "check_installed") as installed:
+                integration.main(self.root, *ports, swift_speech="1")
+            installed.assert_called_once_with(self.root, ("mlx", "voicebox"), TESTS.parent/"Resources/LocalSpeech")
             client.assert_not_called()
+            launch.assert_called_once()
+            command = launch.call_args.args[0]
+            self.assertEqual(command[0], "/usr/bin/sandbox-exec")
+            self.assertIn(f"ROOT={self.root}", command)
+            for port in ports:
+                self.assertIn(f"localhost:{port}", command[command.index("-p") + 1])
+            env = launch.call_args.kwargs["env"]
+            self.assertEqual(env["READTEXT_LOCAL_ROOT"], str(self.root))
+            self.assertEqual(env["CFFIXED_USER_HOME"], env["HOME"])
+            self.assertEqual(env["READTEXT_PAIRED_SPEECH"], "1")
+            self.assertEqual(env["READTEXT_SILENT_QA"], "1")
+            self.assertFalse({"HF_TOKEN", "READTEXT_LIVE_CHECK", "READTEXT_CONTROL_OWNER"}.intersection(env))
+            self.assertEqual(list(self.root.iterdir()), [self.marker])
+
+    def test_one_model_at_a_time(self):
+        with (patch.object(integration, "check_listener") as listener, patch.object(integration, "check_installed"),
+              patch.object(integration, "pairing", return_value={"pin": b"test"}), patch("subprocess.run") as launch):
+            with self.assertRaises(ValueError):
+                integration.main(self.root, 28582, 28583, swift_speech="unknown")
+            listener.assert_not_called()
+            launch.assert_not_called()
+            for name, port, other in (("mlx", 28582, 28583), ("voicebox", 28583, 28582)):
+                integration.main(self.root, 28582, 28583, swift_speech=name)
+                listener.assert_called_once_with(self.root/name/"v2", port)
+                command = launch.call_args.args[0]
+                self.assertEqual(command[-2:], ["--paired-client", str(port)])
+                self.assertNotIn(f"localhost:{other}", command[command.index("-p") + 1])
+                listener.reset_mock()
 
     def test_child_environment(self):
         home = self.root/"scratch"
