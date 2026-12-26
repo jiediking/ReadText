@@ -820,7 +820,7 @@ struct SpeechPauses {
     }
 }
 
-private struct AnalysisPCM {
+struct AnalysisPCM {
     let source: AVAudioFormat
     let output: AVAudioFormat
     let converter: AVAudioConverter?

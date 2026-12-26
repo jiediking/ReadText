@@ -71,6 +71,12 @@ For Japanese, replace `mlx` in the command above with `mlx-ja` or `voicebox-ja` 
 
 These are signal checks only. They cannot verify spoken content or pronunciation. The offline Japanese sentence test supplies a known boundary and simulated timestamps to check text ranges and seeking. Neither test measures live highlight accuracy, transcribes speech or installs macOS language resources.
 
+For an optional on-device timing diagnostic, use `mlx-ja-timing` or `voicebox-ja-timing` with **ja-JP already installed**. The check never requests language assets. The launcher limits the timing client to five minutes. Stop the separate test service even if the client fails or times out.
+
+After synthesis the client feeds the same in-memory audio to SpeechTranscriber twice, first at the recorded packet intervals and then without delays. It rejects missing, overlapping or out-of-bounds final timings for letters and numbers. It prints the fixed passages' transcriptions, final timing ranges and candidate matches against Japanese tokenizer boundaries. A sentence head counts only if its first token matches. Check repeated characters against the transcript before interpreting these counts. A match can refer to the wrong occurrence.
+
+Each `word` row gives the original UTF-16 offset and length, start and end in audio seconds, when the final range and times became continuously available, and whether the word begins a sentence. Availability is measured in seconds from the start of feeding the analyzer, after setup. These diagnostics do not play audio, evaluate pronunciation or measure the displayed highlight. Coverage and latency vary by system and are excluded from CI.
+
 When changing the portable Python archive, update its release name and the installer’s Python checks together. Verify the original archive checksum before recording the first 32 bytes, the executable SHA-256 and the sorted directory layout used in `managed_python`. The small distribution fixture substitutes its own layout and executable hashes. Check the actual archive separately before release.
 
 ## Verify a public release

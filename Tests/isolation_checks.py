@@ -141,14 +141,15 @@ class Isolation(unittest.TestCase):
 
     def test_one_model_at_a_time(self):
         with (patch.object(integration, "check_listener") as listener, patch.object(integration, "check_installed") as installed,
-              patch.object(integration, "pairing", return_value={"pin": b"test"}), patch("subprocess.run") as launch):
-            for invalid in ("unknown", "1-ja", "0-ja", "mlx-ja-ja"):
+              patch.object(integration, "pairing", return_value={"pin": b"test"}), patch("subprocess.run") as launch,
+              patch.dict(os.environ, READTEXT_AUDIO_CHECK="1", READTEXT_LIVE_CHECK="1", OPENAI_API_KEY="fixture")):
+            for invalid in ("unknown", "1-ja", "0-ja", "mlx-ja-ja", "1-ja-timing", "mlx-timing", "mlx-ja-timing-ja"):
                 with self.assertRaises(ValueError):
                     integration.main(self.root, 28582, 28583, swift_speech=invalid)
             listener.assert_not_called()
             launch.assert_not_called()
             for name, port, other in (("mlx", 28582, 28583), ("voicebox", 28583, 28582)):
-                for mode in (name, name+"-ja"):
+                for mode in (name, name+"-ja", name+"-ja-timing"):
                     integration.main(self.root, 28582, 28583, swift_speech=mode)
                     listener.assert_called_once_with(self.root/name/"v2", port)
                     installed.assert_called_once_with(self.root, (name,), TESTS.parent/"Resources/LocalSpeech")
@@ -161,6 +162,11 @@ class Isolation(unittest.TestCase):
                     env = launch.call_args.kwargs["env"]
                     self.assertEqual(env["READTEXT_PAIRED_SPEECH"], mode)
                     self.assertEqual(env["READTEXT_SILENT_QA"], "1")
+                    self.assertFalse({"READTEXT_AUDIO_CHECK", "READTEXT_LIVE_CHECK", "OPENAI_API_KEY"}.intersection(env))
+                    self.assertEqual(Path(env["HOME"]).parent, self.root)
+                    self.assertEqual(env["CFFIXED_USER_HOME"], env["HOME"])
+                    if mode.endswith("-ja-timing"):
+                        self.assertGreater(launch.call_args.kwargs.get("timeout", 0), 0)
                     listener.reset_mock()
                     installed.reset_mock()
                     launch.reset_mock()

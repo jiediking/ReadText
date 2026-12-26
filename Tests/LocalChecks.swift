@@ -95,9 +95,11 @@ enum LocalChecks {
         // The Python launcher checks the whole tree and selected listeners before sandboxing this process.
         let env = ProcessInfo.processInfo.environment
         let speech = env["READTEXT_PAIRED_SPEECH"] ?? "0"
-        let japanese = speech.hasSuffix("-ja")
+        let timing = speech.hasSuffix("-ja-timing")
+        let japanese = timing || speech.hasSuffix("-ja")
         let providers = LocalSpeechProvider.allCases.filter {
-            speech == "0" || speech == "1" || speech == $0.launcherArgument + (japanese ? "-ja" : "")
+            let name = $0.launcherArgument
+            return ["0", "1", name, name + "-ja", name + "-ja-timing"].contains(speech)
         }
         let ports = providers.map(\.defaultPort)
         guard !providers.isEmpty, env["READTEXT_PAIRED_CHECK"] == "1", env["READTEXT_SILENT_QA"] == "1",
@@ -111,6 +113,7 @@ enum LocalChecks {
               marker[.type] as? FileAttributeType == .typeRegular, marker[.referenceCount] as? Int == 1 else {
             throw ReadError("Run paired checks with Scripts/check.sh and a marked disposable runtime")
         }
+        if timing { _ = try await JapaneseTimingChecks.transcriber() }
         for provider in providers {
             let status = await LocalSpeech.probe(provider, port: provider.defaultPort)
             try expect(status == .connected, "Cannot verify \(provider.label)")
@@ -155,17 +158,21 @@ enum LocalChecks {
             let samples = japanese ? japaneseSamples : Array(repeating: "今天早上，蓝色的邮车经过安静的河岸。", count: 2)
             for (index, sample) in samples.enumerated() {
                 var audio = PairedAudio()
+                var packets = [JapaneseTimingChecks.Packet]()
                 let sent = ContinuousClock.now
                 try await client.speak(sample) { pcm in
+                    if timing { packets.append((.now, pcm)) }
                     if audio.packets == 0 { print("first packet \(sent.duration(to: .now))") }
                     try audio.append(pcm)
                 }
+                let finished = ContinuousClock.now
                 try expect(audio.valid, "Expected streamed, non-silent paired speech")
                 if japanese {
                     print("Ono Anna: \(audio.activeWindows * 20) ms active, \(audio.longestQuiet * 20) ms longest quiet interval")
                     try expect(audio.validJapaneseSample, "Insufficient sustained audio for a multi-sentence sample")
                 }
-                print("PASS \(provider.label) \(index + 1), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: .now))")
+                print("PASS \(provider.label) \(index + 1), \(audio.packets) packets, \(audio.samples * 2) bytes, \(audio.seconds)s audio in \(sent.duration(to: finished))")
+                if timing { try await JapaneseTimingChecks.measure(sample, packets: packets, finished: finished) }
             }
         }
     }
@@ -426,6 +433,26 @@ enum LocalChecks {
         try expect(sentence(0.1) == nil && sentence(0.2) == firstRange && sentence(2.9, keeping: firstRange) == firstRange &&
                    sentence(3, keeping: firstRange) == secondRange && sentence(1) == firstRange,
                    "Japanese sentence switch failed with simulated timings")
+        var availability = JapaneseTimingChecks.Availability()
+        let revised = TimedWord(range: anchors[0].range, start: 0.25, end: 0.4)
+        availability.update(anchors, at: 1)
+        availability.update([revised, anchors[1]], at: 2)
+        try expect(availability.since(anchors[0]) == nil && availability.since(revised) == 2 &&
+                   availability.since(anchors[1]) == 1, "Changed timing retained a stale arrival time")
+        availability.update([], at: 3)
+        availability.update([revised], at: 4)
+        try expect(availability.since(revised) == 4, "Withdrawn timing was counted as continuously available")
+        let firstRun = SpeechWordRun(text: "朝", start: 0, end: 0.4)
+        let lastRun = SpeechWordRun(text: "です", start: 0.4, end: 1)
+        try expect(JapaneseTimingChecks.validTimeline([firstRun, lastRun], duration: 1),
+                   "Valid adjacent Japanese timestamps were rejected")
+        for (start, end) in [(-0.1, 0.2), (0.3, 0.5), (0.5, 0.5), (0.8, 0.6), (0.5, 1.1), (.nan, 1), (0.5, .infinity)] {
+            let bad = SpeechWordRun(text: "日", start: start, end: end)
+            try expect(!JapaneseTimingChecks.validTimeline([firstRun, bad], duration: 1),
+                       "An invalid Japanese time range passed alongside a valid word")
+        }
+        let punctuation = SpeechWordRun(text: "。", start: 0, end: 0.1)
+        try expect(!JapaneseTimingChecks.validTimeline([punctuation], duration: 1), "Punctuation passed as timed speech")
         for sample in japaneseSamples {
             let parts = ReadingText.segments(sample, limit: 20)
             try expect(parts.count > 1 && parts.joined().utf16.elementsEqual(sample.utf16), "Japanese passage changed")
